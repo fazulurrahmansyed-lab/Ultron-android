@@ -25,7 +25,9 @@ class MainActivity : AppCompatActivity() {
     private val apiKey = BuildConfig.GEMINI_API_KEY
 
     private val endpoint =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+            private val endpoint =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
