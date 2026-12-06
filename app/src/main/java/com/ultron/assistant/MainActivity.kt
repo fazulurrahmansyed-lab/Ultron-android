@@ -39,7 +39,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 
     private val ultonSystemInstruction =
-        "You are ULTRON, a sharp, direct, capable personal assistant. Address the user respectfully as Shehzada when fitting. Reply clearly and concisely in plain text without markdown symbols like **, ##, or backticks."
+        "You are ULTRON, a sharp, direct, capable personal assistant. Address the user respectfully as Shehzada when fitting. Reply in short, natural, easy-to-pronounce plain text without markdown symbols like **, ##, emojis, or backticks."
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -86,7 +86,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         etPrompt = findViewById(R.id.etPrompt)
         btnSend = findViewById(R.id.btnSend)
 
-        tts = TextToSpeech(this, this)
+        tts = TextToSpeech(this, this, "com.google.android.tts")
 
         btnSend.setOnClickListener {
             val prompt = etPrompt.text?.toString()?.trim().orEmpty()
@@ -104,11 +104,18 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val langResult = tts?.setLanguage(Locale.US)
-            isTtsReady = langResult != TextToSpeech.LANG_MISSING_DATA &&
-                langResult != TextToSpeech.LANG_NOT_SUPPORTED
-            tts?.setPitch(0.9f)
-            tts?.setSpeechRate(1.0f)
+            val ukResult = tts?.setLanguage(Locale.UK)
+            if (ukResult == TextToSpeech.LANG_MISSING_DATA || ukResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                val usResult = tts?.setLanguage(Locale.US)
+                isTtsReady = usResult != TextToSpeech.LANG_MISSING_DATA &&
+                    usResult != TextToSpeech.LANG_NOT_SUPPORTED
+            } else {
+                isTtsReady = true
+            }
+
+            // Clear and natural voice pacing
+            tts?.setPitch(1.0f)
+            tts?.setSpeechRate(0.92f)
 
             tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                 override fun onStart(utteranceId: String?) {
@@ -117,13 +124,15 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onDone(utteranceId: String?) {
-                    isSpeaking = false
-                    runOnUiThread {
-                        if (autoListenEnabled && !isBusyRequest) {
-                            scope.launch {
-                                delay(500)
-                                if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
-                                    startContinuousListening()
+                    if (utteranceId == "ultron_last_chunk") {
+                        isSpeaking = false
+                        runOnUiThread {
+                            if (autoListenEnabled && !isBusyRequest) {
+                                scope.launch {
+                                    delay(500)
+                                    if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
+                                        startContinuousListening()
+                                    }
                                 }
                             }
                         }
@@ -362,7 +371,30 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         if (speak && !isMuted && isTtsReady) {
             isSpeaking = true
             stopListening()
-            tts?.speak(message, TextToSpeech.QUEUE_FLUSH, null, "ultron_utterance")
+            speakInChunks(message)
+        }
+    }
+
+    private fun speakInChunks(text: String) {
+        val engine = tts ?: return
+        val sentences = text
+            .split(Regex("(?<=[.!?])\\s+|\n+"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        if (sentences.isEmpty()) {
+            isSpeaking = false
+            return
+        }
+
+        sentences.forEachIndexed { index, part ->
+            val queueMode = if (index == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val utteranceId = if (index == sentences.lastIndex) {
+                "ultron_last_chunk"
+            } else {
+                "ultron_chunk_$index"
+            }
+            engine.speak(part, queueMode, null, utteranceId)
         }
     }
 
@@ -389,6 +421,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             .replace("__", "")
             .replace("```", "")
             .replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .replace(Regex("[*_~`]"), "")
             .trim()
     }
 
