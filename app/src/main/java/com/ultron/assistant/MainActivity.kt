@@ -18,10 +18,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import com.ultron.assistant.BuildConfig
 
 class MainActivity : AppCompatActivity() {
 
-    private val apiKey = "YOUR_GEMINI_API_KEY"
+    private val apiKey = BuildConfig.GEMINI_API_KEY
+
     private val endpoint =
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
 
