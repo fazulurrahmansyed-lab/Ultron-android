@@ -5,7 +5,6 @@ import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
-import com.ultron.assistant.BuildConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +25,9 @@ class MainActivity : AppCompatActivity() {
     private val endpoint =
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
 
+    private val ultonSystemInstruction =
+        "You are ULTRON, a sharp, direct, capable personal assistant. Address the user respectfully as Shehzada when fitting. Reply clearly and concisely in plain text without markdown symbols like **, ##, or backticks."
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
@@ -40,6 +42,7 @@ class MainActivity : AppCompatActivity() {
         val tvOutput = findViewById<TextView>(R.id.tvOutput)
         val etPrompt = findViewById<TextInputEditText>(R.id.etPrompt)
         val btnSend = findViewById<MaterialButton>(R.id.btnSend)
+
         btnSend.setOnClickListener {
             val prompt = etPrompt.text?.toString()?.trim().orEmpty()
             if (prompt.isEmpty()) {
@@ -47,19 +50,38 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
 
-            tvOutput.text = "Soch raha hoon..."
+            btnSend.isEnabled = false
+            etPrompt.text?.clear()
+            tvOutput.text = "Ultron soch raha hoon..."
+
             scope.launch {
                 val reply = sendPromptToGemini(prompt)
-                tvOutput.text = reply
+                tvOutput.text = cleanPlainText(reply)
+                btnSend.isEnabled = true
             }
         }
+    }
+
+    private fun cleanPlainText(raw: String): String {
+        return raw
+            .replace("**", "")
+            .replace("__", "")
+            .replace("```", "")
+            .replace(Regex("(?m)^#{1,6}\\s*"), "")
+            .trim()
     }
 
     private suspend fun sendPromptToGemini(prompt: String): String = withContext(Dispatchers.IO) {
         try {
             val partObj = JSONObject().put("text", prompt)
             val contentObj = JSONObject().put("parts", JSONArray().put(partObj))
-            val bodyJson = JSONObject().put("contents", JSONArray().put(contentObj))
+
+            val sysPart = JSONObject().put("text", ultonSystemInstruction)
+            val sysInstructionObj = JSONObject().put("parts", JSONArray().put(sysPart))
+
+            val bodyJson = JSONObject()
+                .put("system_instruction", sysInstructionObj)
+                .put("contents", JSONArray().put(contentObj))
 
             val requestBody = bodyJson.toString().toRequestBody("application/json".toMediaType())
             val request = Request.Builder()
