@@ -120,36 +120,59 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun selectSmoothMaleVoice() {
-        val voices: Set<Voice> = tts?.voices ?: return
+        private fun selectSmoothMaleVoice() {
+        val engine = tts ?: return
+        val voices: Set<Voice> = engine.voices ?: return
         if (voices.isEmpty()) return
 
         val femaleHints = listOf(
-            "female", "-f-", "_f_", "f01", "f02", "f03", "f04", "woman", "girl", "samantha", "karen"
+            "female", "-f-", "_f_", "f01", "f02", "f03", "f04", "f05", "woman", "girl",
+            "samantha", "karen", "victoria", "moira", "tessa", "veena", "lekha", "aditi", "heera"
         )
-        val maleHints = listOf(
-            "male", "-m-", "_m_", "m01", "m02", "m03", "m04", "man", "guy", "daniel", "arthur", "rishi", "prabhat"
+        val strongMaleHints = listOf(
+            "male", "-m-", "_m_", "m01", "m02", "m03", "m04", "m05", "man", "guy",
+            "daniel", "arthur", "rishi", "prabhat", "george", "oliver", "ryan", "aaron"
         )
 
-        val chosen = voices
-            .filterNot { voice ->
-                val nameLower = voice.name.lowercase(Locale.ROOT)
-                femaleHints.any { nameLower.contains(it) }
+        val candidates = voices.filter { voice ->
+            val nameLower = voice.name.lowercase(Locale.ROOT)
+            val lang = voice.locale.language.lowercase(Locale.ROOT)
+            val isEnglishOrHindi = lang == "en" || lang == "hi"
+            val notFemale = femaleHints.none { nameLower.contains(it) }
+            isEnglishOrHindi && notFemale
+        }
+
+        val pool = if (candidates.isNotEmpty()) candidates else voices.filterNot { voice ->
+            val nameLower = voice.name.lowercase(Locale.ROOT)
+            femaleHints.any { nameLower.contains(it) }
+        }
+
+        val chosen = pool.maxByOrNull { voice ->
+            val nameLower = voice.name.lowercase(Locale.ROOT)
+            val region = voice.locale.country.uppercase(Locale.ROOT)
+            var score = 0
+
+            if (strongMaleHints.any { nameLower.contains(it) }) score += 60
+            if (region == "IN" || region == "GB" || region == "US") score += 20
+            if (!voice.isNetworkConnectionRequired) score += 25
+            if (voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true) score -= 50
+
+            when (voice.quality) {
+                Voice.QUALITY_VERY_HIGH -> score += 20
+                Voice.QUALITY_HIGH -> score += 15
+                Voice.QUALITY_NORMAL -> score += 8
             }
-            .maxByOrNull { voice ->
-                val nameLower = voice.name.lowercase(Locale.ROOT)
-                val lang = voice.locale.language.lowercase(Locale.ROOT)
-                var score = 0
-                if (lang == "en" || lang == "hi") score += 20
-                if (!voice.isNetworkConnectionRequired) score += 25
-                if (maleHints.any { nameLower.contains(it) }) score += 35
-                if (voice.quality == Voice.QUALITY_VERY_HIGH) score += 15
-                else if (voice.quality == Voice.QUALITY_HIGH) score += 10
-                score
-            }
+            score
+        }
 
         if (chosen != null) {
-            tts?.voice = chosen
+            engine.language = chosen.locale
+            engine.voice = chosen
+            engine.setPitch(0.78f)
+            engine.setSpeechRate(0.95f)
+            mainHandler.post {
+                transcriptText.text = "Voice: ${chosen.name} (${chosen.locale})"
+            }
         }
     }
 
