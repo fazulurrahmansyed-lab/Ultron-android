@@ -1,0 +1,531 @@
+package com.ultron.assistant
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.MediaStore
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import android.speech.tts.Voice
+import android.telecom.TelecomManager
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import java.util.Locale
+
+class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
+
+    private lateinit var statusText: TextView
+    private lateinit var transcriptText: TextView
+    private lateinit var listenButton: Button
+
+    private var tts: TextToSpeech? = null
+    private var isTtsReady = false
+    private var isSpeakingNow = false
+
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var isListening = false
+    private var isAwake = false
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var audioFocusRequest: AudioFocusRequest? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#090D16"))
+            setPadding(48, 48, 48, 48)
+        }
+
+        val titleText = TextView(this).apply {
+            text = "ULTRON"
+            textSize = 30f
+            setTextColor(Color.parseColor("#38BDF8"))
+            gravity = Gravity.CENTER
+        }
+
+        statusText = TextView(this).apply {
+            text = "Initializing Ultron..."
+            textSize = 16f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, 24, 0, 12)
+        }
+
+        transcriptText = TextView(this).apply {
+            text = "Wake commands: 'Hello Ultron' / 'Shahzada is here'"
+            textSize = 14f
+            setTextColor(Color.parseColor("#94A3B8"))
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, 32)
+        }
+
+        listenButton = Button(this).apply {
+            text = "ACTIVATE ULTRON"
+            setBackgroundColor(Color.parseColor("#0284C7"))
+            setTextColor(Color.WHITE)
+            setPadding(52, 26, 52, 26)
+        }
+
+        root.addView(titleText)
+        root.addView(statusText)
+        root.addView(transcriptText)
+        root.addView(listenButton)
+        setContentView(root)
+
+        requestNeededPermissions()
+        tts = TextToSpeech(this, this)
+        setupSpeechRecognizer()
+
+        listenButton.setOnClickListener {
+            isAwake = true
+            speak("Ji Shahzada, Ultron online hai. Bataiye kya command dena hai?")
+        }
+    }
+
+    override fun onInit(status: Int) {
+        if (status == TextToSpeech.SUCCESS) {
+            val langResult = tts?.setLanguage(Locale("en", "IN"))
+            if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
+                tts?.language = Locale.US
+            }
+
+            selectSmoothMaleVoice()
+            tts?.setPitch(0.84f)
+            tts?.setSpeechRate(0.98f)
+            isTtsReady = true
+
+            statusText.text = "Ready — Bolein 'Hello Ultron' ya 'Shahzada is here'"
+            mainHandler.postDelayed({ startListeningSafe() }, 500)
+        } else {
+            statusText.text = "TTS engine error: $status"
+        }
+    }
+
+    private fun selectSmoothMaleVoice() {
+        val voices: Set<Voice> = tts?.voices ?: return
+        if (voices.isEmpty()) return
+
+        val femaleHints = listOf(
+            "female", "-f-", "_f_", "f01", "f02", "f03", "f04", "woman", "girl", "samantha", "karen"
+        )
+        val maleHints = listOf(
+            "male", "-m-", "_m_", "m01", "m02", "m03", "m04", "man", "guy", "daniel", "arthur", "rishi", "prabhat"
+        )
+
+        val chosen = voices
+            .filterNot { voice ->
+                val nameLower = voice.name.lowercase(Locale.ROOT)
+                femaleHints.any { nameLower.contains(it) }
+            }
+            .maxByOrNull { voice ->
+                val nameLower = voice.name.lowercase(Locale.ROOT)
+                val lang = voice.locale.language.lowercase(Locale.ROOT)
+                var score = 0
+                if (lang == "en" || lang == "hi") score += 20
+                if (!voice.isNetworkConnectionRequired) score += 25
+                if (maleHints.any { nameLower.contains(it) }) score += 35
+                if (voice.quality == Voice.QUALITY_VERY_HIGH) score += 15
+                else if (voice.quality == Voice.QUALITY_HIGH) score += 10
+                score
+            }
+
+        if (chosen != null) {
+            tts?.voice = chosen
+        }
+    }
+
+    private fun requestNeededPermissions() {
+        val needed = mutableListOf<String>()
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.CAMERA)
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.READ_PHONE_STATE)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed.add(Manifest.permission.ANSWER_PHONE_CALLS)
+        }
+        if (needed.isNotEmpty()) {
+            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 101)
+        }
+    }
+
+    private fun setupSpeechRecognizer() {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            statusText.text = "Speech recognition available nahi hai"
+            return
+        }
+
+        speechRecognizer?.destroy()
+        speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
+            setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    isListening = true
+                    statusText.text = if (isAwake) {
+                        "Shahzada sun raha hoon... command bolein"
+                    } else {
+                        "Bolein: 'Hello Ultron' ya 'Shahzada is here'"
+                    }
+                }
+
+                override fun onBeginningOfSpeech() {
+                    statusText.text = "Awaaz sun raha hoon..."
+                }
+
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+
+                override fun onEndOfSpeech() {
+                    isListening = false
+                }
+
+                override fun onError(error: Int) {
+                    isListening = false
+                    if (!isSpeakingNow && !isFinishing && !isDestroyed) {
+                        mainHandler.postDelayed({ startListeningSafe() }, 900)
+                    }
+                }
+
+                override fun onResults(results: Bundle?) {
+                    isListening = false
+                    val spoken = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+
+                    if (spoken.isNotEmpty()) {
+                        transcriptText.text = "Aapne bola: $spoken"
+                        handleSpokenCommand(spoken)
+                    } else if (!isSpeakingNow) {
+                        mainHandler.postDelayed({ startListeningSafe() }, 700)
+                    }
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (partial.isNotEmpty() && !isSpeakingNow) {
+                        transcriptText.text = partial
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+            })
+        }
+    }
+
+    private fun startListeningSafe() {
+        if (isFinishing || isDestroyed || isListening || isSpeakingNow) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+        if (speechRecognizer == null) {
+            setupSpeechRecognizer()
+        }
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        }
+
+        try {
+            speechRecognizer?.startListening(intent)
+        } catch (_: Exception) {
+            isListening = false
+        }
+    }
+
+    private fun stopListeningSafe() {
+        isListening = false
+        try {
+            speechRecognizer?.stopListening()
+            speechRecognizer?.cancel()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleSpokenCommand(spoken: String) {
+        val lower = spoken.lowercase(Locale.ROOT).trim()
+
+        val hasWakeWord = lower.contains("hello ultron") ||
+            lower.contains("shahzada is here") ||
+            lower.contains("shehzada is here")
+
+        if (!isAwake) {
+            if (hasWakeWord) {
+                isAwake = true
+                speak("Ji Shahzada, main hazir hoon. Bataiye kya kaam karna hai?")
+            } else {
+                statusText.text = "Wake word bolein: 'Hello Ultron' ya 'Shahzada is here'"
+                mainHandler.postDelayed({ startListeningSafe() }, 700)
+            }
+            return
+        }
+
+        if (lower.contains("receive call") || lower.contains("call receive") || lower.contains("answer call") || lower.contains("call uthao")) {
+            receiveIncomingCall()
+            return
+        }
+
+        if (lower.contains("phonepe") || lower.contains("scan") || lower.contains("pay")) {
+            val amount = extractAmount(lower)
+            if (amount != null) {
+                speak("Ji Shahzada, PhonePe scan open kar raha hoon aur $amount rupees ke liye taiyar hoon.", resumeListeningAfter = false) {
+                    openPhonePeAndScan(amount)
+                }
+            } else {
+                speak("Ji Shahzada, PhonePe scan open kar raha hoon.", resumeListeningAfter = false) {
+                    openPhonePeAndScan(null)
+                }
+            }
+            return
+        }
+
+        if (lower.contains("whatsapp")) {
+            val parsed = extractWhatsAppContactAndMessage(spoken)
+            if (parsed != null) {
+                val (contact, msg) = parsed
+                speak("Ji Shahzada, WhatsApp open karke $contact ko '$msg' bhej raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.whatsapp", "WhatsApp")
+                    UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
+                        speak(reply)
+                    }
+                }
+            } else {
+                speak("Ji Shahzada, WhatsApp open kar raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.whatsapp", "WhatsApp")
+                }
+            }
+            return
+        }
+
+        when {
+            lower.contains("youtube") -> {
+                speak("Ji Shahzada, YouTube open kar raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.google.android.youtube", "YouTube")
+                }
+            }
+            lower.contains("instagram") || lower.contains("insta") -> {
+                speak("Ji Shahzada, Instagram open kar raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.instagram.android", "Instagram")
+                }
+            }
+            lower.contains("facebook") || lower.contains("fb") -> {
+                speak("Ji Shahzada, Facebook open kar raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.facebook.katana", "Facebook")
+                }
+            }
+            else -> {
+                speak("Ji Shahzada, maine suna: $spoken. Kya aap is par koi action chahte hain?")
+            }
+        }
+    }
+
+    private fun extractAmount(lower: String): String? {
+        val match = Regex("(?:rs\\.?|rupees|ruppe|amount|scan)?\\s*(\\d+(?:\\.\\d{1,2})?)").find(lower)
+        return match?.groupValues?.getOrNull(1)
+    }
+
+    private fun extractWhatsAppContactAndMessage(spoken: String): Pair<String, String>? {
+        val patterns = listOf(
+            Regex("whatsapp\\s+(?:open\\s+kar\\s+ke\\s+|khol\\s+kar\\s+)?([A-Za-z0-9_]+)\\s+(?:ko|ka)\\s+(?:message|msg)?\\s*(?:type\\s+kar\\s+ke\\s+)?(?:bhej\\s+do|bhejo|send\\s+karo)?\\s*(.+)", RegexOption.IGNORE_CASE),
+            Regex("([A-Za-z0-9_]+)\\s+ko\\s+whatsapp\\s+(?:pe|par|mein)\\s+(?:message|msg)?\\s*(.+)", RegexOption.IGNORE_CASE)
+        )
+
+        for (regex in patterns) {
+            val match = regex.find(spoken)
+            if (match != null) {
+                val contact = match.groupValues[1].trim()
+                val message = match.groupValues[2].trim()
+                if (contact.isNotEmpty() && message.isNotEmpty()) {
+                    return contact to message
+                }
+            }
+        }
+        return null
+    }
+
+    private fun receiveIncomingCall() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS) == PackageManager.PERMISSION_GRANTED) {
+                val tm = getSystemService(TELECOM_SERVICE) as TelecomManager
+                try {
+                    @Suppress("MissingPermission")
+                    tm.acceptRingingCall()
+                    speak("Ji Shahzada, incoming call receive kar li hai.")
+                } catch (_: Exception) {
+                    speak("Shahzada, is device par call auto receive block ho rahi hai.")
+                }
+            } else {
+                requestNeededPermissions()
+                speak("Shahzada, call receive karne ke liye phone call permission allow karein.")
+            }
+        } else {
+            speak("Shahzada, call receive feature ke liye Android 8 ya us se upar chahiye.")
+        }
+    }
+
+    private fun openPhonePeAndScan(amount: String?) {
+        val launchIntent = packageManager.getLaunchIntentForPackage("com.phonepe.app")
+        if (launchIntent != null) {
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(launchIntent)
+        } else {
+            val scanIntent = Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                startActivity(scanIntent)
+            } catch (_: Exception) {
+                statusText.text = "PhonePe install nahi hai"
+            }
+        }
+
+        if (amount != null) {
+            UltronAccessibilityService.queuePhonePeAmount(amount) { reply ->
+                speak(reply)
+            }
+        }
+    }
+
+    private fun openAppByPackage(pkg: String, label: String) {
+        val intent = packageManager.getLaunchIntentForPackage(pkg)
+        if (intent != null) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            startActivity(intent)
+        } else {
+            statusText.text = "$label install nahi hai"
+            speak("Shahzada, is device mein $label install nahi mila.")
+        }
+    }
+
+    private fun acquireAudioFocus() {
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                .build()
+            val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                .setAudioAttributes(attrs)
+                .build()
+            audioFocusRequest = req
+            am.requestAudioFocus(req)
+        } else {
+            @Suppress("DEPRECATION")
+            am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        }
+    }
+
+    private fun releaseAudioFocus() {
+        val am = getSystemService(AUDIO_SERVICE) as AudioManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            audioFocusRequest?.let { am.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            am.abandonAudioFocus(null)
+        }
+    }
+
+    private fun speak(
+        text: String,
+        resumeListeningAfter: Boolean = true,
+        onFinished: (() -> Unit)? = null
+    ) {
+        stopListeningSafe()
+        isSpeakingNow = true
+        acquireAudioFocus()
+
+        val id = "ULTRON_${System.currentTimeMillis()}"
+        tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {
+                mainHandler.post {
+                    statusText.text = "ULTRON: $text"
+                }
+            }
+
+            override fun onDone(utteranceId: String?) {
+                if (utteranceId == id) {
+                    mainHandler.post {
+                        isSpeakingNow = false
+                        releaseAudioFocus()
+                        onFinished?.invoke()
+                        if (resumeListeningAfter) {
+                            mainHandler.postDelayed({ startListeningSafe() }, 550)
+                        }
+                    }
+                }
+            }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) {
+                if (utteranceId == id) {
+                    mainHandler.post {
+                        isSpeakingNow = false
+                        releaseAudioFocus()
+                        onFinished?.invoke()
+                        if (resumeListeningAfter) {
+                            mainHandler.postDelayed({ startListeningSafe() }, 550)
+                        }
+                    }
+                }
+            }
+        })
+
+        val params = Bundle().apply {
+            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
+        }
+
+        if (isTtsReady) {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+        } else {
+            isSpeakingNow = false
+            releaseAudioFocus()
+            onFinished?.invoke()
+            if (resumeListeningAfter) {
+                mainHandler.postDelayed({ startListeningSafe() }, 550)
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        stopListeningSafe()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        releaseAudioFocus()
+        super.onDestroy()
+    }
+}
