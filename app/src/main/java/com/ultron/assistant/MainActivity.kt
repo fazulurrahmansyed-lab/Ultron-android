@@ -110,8 +110,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
 
             selectSmoothMaleVoice()
-            tts?.setPitch(0.84f)
-            tts?.setSpeechRate(0.96f)
+            tts?.setPitch(0.92f)
+            tts?.setSpeechRate(0.98f)
 
             statusText.text = "Ready — Bolein 'Hello Ultron' ya 'Shahzada is here'"
             mainHandler.postDelayed({ startListeningSafe() }, 500)
@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun selectSmoothMaleVoice() {
+        private fun selectSmoothMaleVoice() {
         val engine = tts ?: return
         val voices: Set<Voice> = engine.voices ?: return
         if (voices.isEmpty()) return
@@ -129,38 +129,57 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             "female", "-f-", "_f_", "f01", "f02", "f03", "f04", "f05", "woman", "girl",
             "samantha", "karen", "victoria", "moira", "tessa", "veena", "lekha", "aditi", "heera"
         )
-        val maleHints = listOf(
+        val roboticOrBasicHints = listOf(
+            "espeak", "pico", "flite", "festival", "robot", "classic", "old", "low"
+        )
+        val smoothMaleHints = listOf(
             "male", "-m-", "_m_", "m01", "m02", "m03", "m04", "m05", "man", "guy",
             "daniel", "arthur", "rishi", "prabhat", "george", "oliver", "ryan", "aaron"
         )
 
-        val chosen = voices
-            .filterNot { voice ->
-                val nameLower = voice.name.lowercase(Locale.ROOT)
-                femaleHints.any { nameLower.contains(it) }
+        val filtered = voices.filterNot { voice ->
+            val nameLower = voice.name.lowercase(Locale.ROOT)
+            femaleHints.any { nameLower.contains(it) } ||
+                roboticOrBasicHints.any { nameLower.contains(it) }
+        }
+
+        val pool = if (filtered.isNotEmpty()) filtered else voices.filterNot { voice ->
+            val nameLower = voice.name.lowercase(Locale.ROOT)
+            femaleHints.any { nameLower.contains(it) }
+        }
+
+        val chosen = pool.maxByOrNull { voice ->
+            val nameLower = voice.name.lowercase(Locale.ROOT)
+            val lang = voice.locale.language.lowercase(Locale.ROOT)
+            val region = voice.locale.country.uppercase(Locale.ROOT)
+            var score = 0
+
+            if (lang == "en" || lang == "hi") score += 25
+            if (region == "IN" || region == "GB" || region == "US") score += 15
+            if (smoothMaleHints.any { nameLower.contains(it) }) score += 45
+
+            when (voice.quality) {
+                Voice.QUALITY_VERY_HIGH -> score += 35
+                Voice.QUALITY_HIGH -> score += 25
+                Voice.QUALITY_NORMAL -> score += 10
             }
-            .maxByOrNull { voice ->
-                val nameLower = voice.name.lowercase(Locale.ROOT)
-                val lang = voice.locale.language.lowercase(Locale.ROOT)
-                var score = 0
-                if (lang == "en" || lang == "hi") score += 25
-                if (!voice.isNetworkConnectionRequired) score += 25
-                if (maleHints.any { nameLower.contains(it) }) score += 45
-                if (voice.quality == Voice.QUALITY_VERY_HIGH) score += 15
-                else if (voice.quality == Voice.QUALITY_HIGH) score += 10
-                score
-            }
+
+            if (voice.isNetworkConnectionRequired) score += 10
+            score
+        }
 
         if (chosen != null) {
             try {
+                engine.language = chosen.locale
                 engine.voice = chosen
             } catch (_: Exception) {
             }
             mainHandler.post {
-                transcriptText.text = "Voice: ${chosen.name}"
+                transcriptText.text = "Voice: ${chosen.name} (${chosen.locale})"
             }
         }
-    }
+        }
+        
 
     private fun requestNeededPermissions() {
         val needed = mutableListOf<String>()
