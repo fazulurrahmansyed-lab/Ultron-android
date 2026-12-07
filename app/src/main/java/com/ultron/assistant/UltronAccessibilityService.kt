@@ -11,184 +11,254 @@ import android.view.accessibility.AccessibilityNodeInfo
 
 class UltronAccessibilityService : AccessibilityService() {
 
-    enum class StepState {
+    enum class Mode {
         IDLE,
-        WA_OPEN_SEARCH,
-        WA_TYPE_CONTACT,
         WA_OPEN_CHAT,
-        WA_READY_FOR_MESSAGE,
-        WA_SENDING_MESSAGE,
-        YT_SEARCHING,
-        YT_LIKING
+        WA_READY_FOR_MSG,
+        WA_SEND_MSG,
+        IG_OPEN_CHAT,
+        IG_READY_FOR_MSG,
+        IG_SEND_MSG,
+        YT_SEARCH,
+        YT_LIKE
     }
 
     companion object {
-        var state: StepState = StepState.IDLE
-        var contactName: String? = null
-        var pendingText: String? = null
-        var onChatReadyCallback: ((String) -> Unit)? = null
-        var onTaskDoneCallback: ((String) -> Unit)? = null
-        private var chatReadyAnnounced = false
+        var mode: Mode = Mode.IDLE
+        var targetPerson: String? = null
+        var textPayload: String? = null
+        var onReadyCallback: ((String, String) -> Unit)? = null
+        var onCompleteCallback: ((String) -> Unit)? = null
 
-        fun startWhatsAppChatStep(
-            contact: String,
-            onReady: (String) -> Unit
-        ) {
-            state = StepState.WA_OPEN_SEARCH
-            contactName = contact.trim()
-            pendingText = null
-            chatReadyAnnounced = false
-            onChatReadyCallback = onReady
-            onTaskDoneCallback = null
+        private var step = 0
+        private var announcedReady = false
+
+        fun prepareWhatsAppChat(person: String, onReady: (String, String) -> Unit) {
+            mode = Mode.WA_OPEN_CHAT
+            targetPerson = person.trim()
+            textPayload = null
+            onReadyCallback = onReady
+            onCompleteCallback = null
+            step = 0
+            announcedReady = false
         }
 
-        fun sendWhatsAppMessageNow(
-            message: String,
-            onDone: (String) -> Unit
-        ) {
-            pendingText = message.trim()
-            state = StepState.WA_SENDING_MESSAGE
-            onTaskDoneCallback = onDone
+        fun sendWhatsAppText(msg: String, onComplete: (String) -> Unit) {
+            textPayload = msg.trim()
+            mode = Mode.WA_SEND_MSG
+            onCompleteCallback = onComplete
         }
 
-        fun startYouTubeSearch(query: String, onDone: (String) -> Unit) {
-            state = StepState.YT_SEARCHING
-            pendingText = query.trim()
-            onTaskDoneCallback = onDone
+        fun prepareInstagramChat(person: String, onReady: (String, String) -> Unit) {
+            mode = Mode.IG_OPEN_CHAT
+            targetPerson = person.trim()
+            textPayload = null
+            onReadyCallback = onReady
+            onCompleteCallback = null
+            step = 0
+            announcedReady = false
         }
 
-        fun startYouTubeLike(onDone: (String) -> Unit) {
-            state = StepState.YT_LIKING
-            pendingText = null
-            onTaskDoneCallback = onDone
+        fun sendInstagramText(msg: String, onComplete: (String) -> Unit) {
+            textPayload = msg.trim()
+            mode = Mode.IG_SEND_MSG
+            onCompleteCallback = onComplete
         }
 
-        fun resetState() {
-            state = StepState.IDLE
-            contactName = null
-            pendingText = null
-            chatReadyAnnounced = false
-            onChatReadyCallback = null
-            onTaskDoneCallback = null
+        fun runYouTubeSearch(query: String, onComplete: (String) -> Unit) {
+            mode = Mode.YT_SEARCH
+            textPayload = query.trim()
+            onCompleteCallback = onComplete
+            step = 0
+        }
+
+        fun runYouTubeLike(onComplete: (String) -> Unit) {
+            mode = Mode.YT_LIKE
+            textPayload = null
+            onCompleteCallback = onComplete
+            step = 0
+        }
+
+        fun clearAll() {
+            mode = Mode.IDLE
+            targetPerson = null
+            textPayload = null
+            onReadyCallback = null
+            onCompleteCallback = null
+            step = 0
+            announcedReady = false
         }
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var busy = false
+    private var isWorking = false
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (state == StepState.IDLE || busy) return
+        if (mode == Mode.IDLE || isWorking) return
         val pkg = event?.packageName?.toString().orEmpty()
 
-        busy = true
+        isWorking = true
         handler.postDelayed({
             try {
-                when (state) {
-                    StepState.WA_OPEN_SEARCH,
-                    StepState.WA_TYPE_CONTACT,
-                    StepState.WA_OPEN_CHAT,
-                    StepState.WA_READY_FOR_MESSAGE,
-                    StepState.WA_SENDING_MESSAGE -> {
+                when (mode) {
+                    Mode.WA_OPEN_CHAT, Mode.WA_READY_FOR_MSG, Mode.WA_SEND_MSG -> {
                         if (pkg == "com.whatsapp" || pkg == "com.whatsapp.w4b") {
-                            stepWhatsApp()
+                            handleWhatsApp()
                         }
                     }
 
-                    StepState.YT_SEARCHING -> {
+                    Mode.IG_OPEN_CHAT, Mode.IG_READY_FOR_MSG, Mode.IG_SEND_MSG -> {
+                        if (pkg == "com.instagram.android") {
+                            handleInstagram()
+                        }
+                    }
+
+                    Mode.YT_SEARCH -> {
                         if (pkg == "com.google.android.youtube") {
-                            stepYouTubeSearch()
+                            handleYouTubeSearch()
                         }
                     }
 
-                    StepState.YT_LIKING -> {
+                    Mode.YT_LIKE -> {
                         if (pkg == "com.google.android.youtube") {
-                            stepYouTubeLike()
+                            handleYouTubeLike()
                         }
                     }
 
-                    else -> Unit
+                    Mode.IDLE -> Unit
                 }
             } finally {
-                busy = false
+                isWorking = false
             }
-        }, 750)
+        }, 700)
     }
 
-    private fun stepWhatsApp() {
+    private fun handleWhatsApp() {
         val root = rootInActiveWindow ?: return
-        val target = contactName.orEmpty()
+        val person = targetPerson.orEmpty()
         val edits = mutableListOf<AccessibilityNodeInfo>()
         collectEditTexts(root, edits)
 
-        when (state) {
-            StepState.WA_OPEN_SEARCH -> {
-                if (edits.isNotEmpty()) {
-                    state = StepState.WA_TYPE_CONTACT
-                    setText(edits.first(), target)
-                } else if (clickByKeywords(root, listOf("search", "tlash", "dhondein"))) {
-                    state = StepState.WA_TYPE_CONTACT
-                }
-            }
-
-            StepState.WA_TYPE_CONTACT -> {
-                if (edits.isNotEmpty()) {
-                    setText(edits.first(), target)
-                    handler.postDelayed({
-                        val r2 = rootInActiveWindow ?: return@postDelayed
-                        if (clickMatchingText(r2, target)) {
-                            state = StepState.WA_OPEN_CHAT
-                        }
-                    }, 700)
-                }
-            }
-
-            StepState.WA_OPEN_CHAT -> {
-                val chatBoxes = mutableListOf<AccessibilityNodeInfo>()
-                collectEditTexts(root, chatBoxes)
-                if (chatBoxes.isNotEmpty() && !chatReadyAnnounced) {
-                    chatReadyAnnounced = true
-                    state = StepState.WA_READY_FOR_MESSAGE
-                    val cb = onChatReadyCallback
+        when (mode) {
+            Mode.WA_OPEN_CHAT -> {
+                if (step == 0) {
+                    if (edits.isNotEmpty()) {
+                        setText(edits.first(), person)
+                        step = 1
+                    } else if (clickByKeywords(root, listOf("search", "tlash", "dhondein"))) {
+                        step = 1
+                    }
+                } else if (step == 1) {
+                    if (edits.isNotEmpty()) {
+                        setText(edits.first(), person)
+                        handler.postDelayed({
+                            val r2 = rootInActiveWindow ?: return@postDelayed
+                            if (clickMatchingText(r2, person)) {
+                                step = 2
+                            }
+                        }, 650)
+                    }
+                } else if (step >= 2 && edits.isNotEmpty() && !announcedReady) {
+                    announcedReady = true
+                    mode = Mode.WA_READY_FOR_MSG
+                    val cb = onReadyCallback
                     handler.post {
-                        cb?.invoke(target)
+                        cb?.invoke("WhatsApp", person)
                     }
                 }
             }
 
-            StepState.WA_READY_FOR_MESSAGE -> {
+            Mode.WA_READY_FOR_MSG -> {
                 // Waiting for user's spoken message
             }
 
-            StepState.WA_SENDING_MESSAGE -> {
-                val msg = pendingText.orEmpty()
+            Mode.WA_SEND_MSG -> {
+                val msg = textPayload.orEmpty()
                 if (msg.isEmpty()) return
-                val chatBoxes = mutableListOf<AccessibilityNodeInfo>()
-                collectEditTexts(root, chatBoxes)
-                val msgInput = chatBoxes.lastOrNull()
-                if (msgInput != null) {
-                    setText(msgInput, msg)
-                    handler.postDelayed({
-                        val r3 = rootInActiveWindow ?: return@postDelayed
-                        if (!clickByKeywords(r3, listOf("send", "bhejein", "bhej"))) {
-                            tapBottomRight()
-                        }
-                        val doneCb = onTaskDoneCallback
-                        resetState()
-                        handler.post {
-                            doneCb?.invoke("Ji Shehzada, $target ko message bhej diya gaya hai.")
-                        }
-                    }, 550)
-                }
+                val box = edits.lastOrNull() ?: return
+                setText(box, msg)
+                handler.postDelayed({
+                    val r3 = rootInActiveWindow ?: return@postDelayed
+                    if (!clickByKeywords(r3, listOf("send", "bhejein", "bhej"))) {
+                        tapBottomRight()
+                    }
+                    val done = onCompleteCallback
+                    clearAll()
+                    handler.post {
+                        done?.invoke("Ho gaya Shehzada, $person ko WhatsApp message bhej diya hai.")
+                    }
+                }, 500)
             }
 
             else -> Unit
         }
     }
 
-    private fun stepYouTubeSearch() {
-        val query = pendingText.orEmpty()
+    private fun handleInstagram() {
+        val root = rootInActiveWindow ?: return
+        val person = targetPerson.orEmpty()
+        val edits = mutableListOf<AccessibilityNodeInfo>()
+        collectEditTexts(root, edits)
+
+        when (mode) {
+            Mode.IG_OPEN_CHAT -> {
+                if (step == 0) {
+                    if (edits.isNotEmpty()) {
+                        setText(edits.first(), person)
+                        step = 1
+                    } else if (clickByKeywords(root, listOf("search", "messenger", "direct", "share"))) {
+                        step = 1
+                    }
+                } else if (step == 1) {
+                    if (edits.isNotEmpty()) {
+                        setText(edits.first(), person)
+                        handler.postDelayed({
+                            val r2 = rootInActiveWindow ?: return@postDelayed
+                            if (clickMatchingText(r2, person)) {
+                                step = 2
+                            }
+                        }, 700)
+                    }
+                } else if (step >= 2 && edits.isNotEmpty() && !announcedReady) {
+                    announcedReady = true
+                    mode = Mode.IG_READY_FOR_MSG
+                    val cb = onReadyCallback
+                    handler.post {
+                        cb?.invoke("Instagram", person)
+                    }
+                }
+            }
+
+            Mode.IG_READY_FOR_MSG -> {
+                // Waiting for user's spoken message
+            }
+
+            Mode.IG_SEND_MSG -> {
+                val msg = textPayload.orEmpty()
+                if (msg.isEmpty()) return
+                val box = edits.lastOrNull() ?: return
+                setText(box, msg)
+                handler.postDelayed({
+                    val r3 = rootInActiveWindow ?: return@postDelayed
+                    if (!clickByKeywords(r3, listOf("send"))) {
+                        tapBottomRight()
+                    }
+                    val done = onCompleteCallback
+                    clearAll()
+                    handler.post {
+                        done?.invoke("Done Shehzada, Instagram par $person ko message bhej diya hai.")
+                    }
+                }, 500)
+            }
+
+            else -> Unit
+        }
+    }
+
+    private fun handleYouTubeSearch() {
+        val query = textPayload.orEmpty()
         if (query.isEmpty()) {
-            resetState()
+            clearAll()
             return
         }
         val root = rootInActiveWindow ?: return
@@ -203,10 +273,10 @@ class UltronAccessibilityService : AccessibilityService() {
                 if (!clickByKeywords(r2, listOf("search", "enter", "go"))) {
                     tapBottomRight()
                 }
-                val doneCb = onTaskDoneCallback
-                resetState()
+                val done = onCompleteCallback
+                clearAll()
                 handler.post {
-                    doneCb?.invoke("Ji Shehzada, YouTube par $query search kar diya gaya hai.")
+                    done?.invoke("YouTube par $query search kar diya hai Shehzada.")
                 }
             }, 500)
         } else {
@@ -214,13 +284,13 @@ class UltronAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun stepYouTubeLike() {
+    private fun handleYouTubeLike() {
         val root = rootInActiveWindow ?: return
         if (clickByKeywords(root, listOf("like this video", "like"))) {
-            val doneCb = onTaskDoneCallback
-            resetState()
+            val done = onCompleteCallback
+            clearAll()
             handler.post {
-                doneCb?.invoke("Ji Shehzada, YouTube video like kar diya gaya hai.")
+                done?.invoke("Video like kar diya hai Shehzada.")
             }
         }
     }
