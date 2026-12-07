@@ -514,7 +514,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
         }
 
-        if (isTtsReady && tts != null) {
+                if (isTtsReady && tts != null) {
             statusText.text = "ULTRON: $text"
             val res = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
-            if (res == TextToSpeech.ERR
+            if (res == TextToSpeech.ERROR) {
+                isSpeakingNow = false
+                releaseAudioFocus()
+                onFinished?.invoke()
+                if (resumeListeningAfter) {
+                    mainHandler.postDelayed({ startListeningSafe() }, 550)
+                }
+            }
+        } else {
+            isSpeakingNow = false
+            releaseAudioFocus()
+            onFinished?.invoke()
+            if (resumeListeningAfter) {
+                mainHandler.postDelayed({ startListeningSafe() }, 550)
+            }
+        }
+    }
+    
