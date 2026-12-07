@@ -534,6 +534,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
                 if (isTtsReady && tts != null) {
+                    selectSmoothMaleVoice(text)
+
             statusText.text = "ULTRON: $text"
             val res = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
             if (res == TextToSpeech.ERROR) {
