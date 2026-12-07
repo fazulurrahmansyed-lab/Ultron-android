@@ -103,6 +103,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
+            isTtsReady = true
             val langResult = tts?.setLanguage(Locale("en", "IN"))
             if (langResult == TextToSpeech.LANG_MISSING_DATA || langResult == TextToSpeech.LANG_NOT_SUPPORTED) {
                 tts?.language = Locale.US
@@ -110,8 +111,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
             selectSmoothMaleVoice()
             tts?.setPitch(0.84f)
-            tts?.setSpeechRate(0.98f)
-            isTtsReady = true
+            tts?.setSpeechRate(0.96f)
 
             statusText.text = "Ready — Bolein 'Hello Ultron' ya 'Shahzada is here'"
             mainHandler.postDelayed({ startListeningSafe() }, 500)
@@ -120,7 +120,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-        private fun selectSmoothMaleVoice() {
+    private fun selectSmoothMaleVoice() {
         val engine = tts ?: return
         val voices: Set<Voice> = engine.voices ?: return
         if (voices.isEmpty()) return
@@ -129,49 +129,35 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             "female", "-f-", "_f_", "f01", "f02", "f03", "f04", "f05", "woman", "girl",
             "samantha", "karen", "victoria", "moira", "tessa", "veena", "lekha", "aditi", "heera"
         )
-        val strongMaleHints = listOf(
+        val maleHints = listOf(
             "male", "-m-", "_m_", "m01", "m02", "m03", "m04", "m05", "man", "guy",
             "daniel", "arthur", "rishi", "prabhat", "george", "oliver", "ryan", "aaron"
         )
 
-        val candidates = voices.filter { voice ->
-            val nameLower = voice.name.lowercase(Locale.ROOT)
-            val lang = voice.locale.language.lowercase(Locale.ROOT)
-            val isEnglishOrHindi = lang == "en" || lang == "hi"
-            val notFemale = femaleHints.none { nameLower.contains(it) }
-            isEnglishOrHindi && notFemale
-        }
-
-        val pool = if (candidates.isNotEmpty()) candidates else voices.filterNot { voice ->
-            val nameLower = voice.name.lowercase(Locale.ROOT)
-            femaleHints.any { nameLower.contains(it) }
-        }
-
-        val chosen = pool.maxByOrNull { voice ->
-            val nameLower = voice.name.lowercase(Locale.ROOT)
-            val region = voice.locale.country.uppercase(Locale.ROOT)
-            var score = 0
-
-            if (strongMaleHints.any { nameLower.contains(it) }) score += 60
-            if (region == "IN" || region == "GB" || region == "US") score += 20
-            if (!voice.isNetworkConnectionRequired) score += 25
-            if (voice.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true) score -= 50
-
-            when (voice.quality) {
-                Voice.QUALITY_VERY_HIGH -> score += 20
-                Voice.QUALITY_HIGH -> score += 15
-                Voice.QUALITY_NORMAL -> score += 8
+        val chosen = voices
+            .filterNot { voice ->
+                val nameLower = voice.name.lowercase(Locale.ROOT)
+                femaleHints.any { nameLower.contains(it) }
             }
-            score
-        }
+            .maxByOrNull { voice ->
+                val nameLower = voice.name.lowercase(Locale.ROOT)
+                val lang = voice.locale.language.lowercase(Locale.ROOT)
+                var score = 0
+                if (lang == "en" || lang == "hi") score += 25
+                if (!voice.isNetworkConnectionRequired) score += 25
+                if (maleHints.any { nameLower.contains(it) }) score += 45
+                if (voice.quality == Voice.QUALITY_VERY_HIGH) score += 15
+                else if (voice.quality == Voice.QUALITY_HIGH) score += 10
+                score
+            }
 
         if (chosen != null) {
-            engine.language = chosen.locale
-            engine.voice = chosen
-            engine.setPitch(0.78f)
-            engine.setSpeechRate(0.95f)
+            try {
+                engine.voice = chosen
+            } catch (_: Exception) {
+            }
             mainHandler.post {
-                transcriptText.text = "Voice: ${chosen.name} (${chosen.locale})"
+                transcriptText.text = "Voice: ${chosen.name}"
             }
         }
     }
@@ -528,27 +514,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, id)
         }
 
-        if (isTtsReady) {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
-        } else {
-            isSpeakingNow = false
-            releaseAudioFocus()
-            onFinished?.invoke()
-            if (resumeListeningAfter) {
-                mainHandler.postDelayed({ startListeningSafe() }, 550)
-            }
-        }
-    }
-
-    override fun onDestroy() {
-        mainHandler.removeCallbacksAndMessages(null)
-        stopListeningSafe()
-        speechRecognizer?.destroy()
-        speechRecognizer = null
-        tts?.stop()
-        tts?.shutdown()
-        tts = null
-        releaseAudioFocus()
-        super.onDestroy()
-    }
-}
+        if (isTtsReady && tts != null) {
+            statusText.text = "ULTRON: $text"
+            val res = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, id)
+            if (res == TextToSpeech.ERR
