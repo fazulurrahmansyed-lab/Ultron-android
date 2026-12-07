@@ -57,6 +57,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var isListening = false
     private var isBusyRequest = false
     private var autoListenEnabled = true
+    private var retryJob: Job? = null
 
     private val chatHistory = mutableListOf<Pair<String, String>>()
 
@@ -68,7 +69,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
                 setupSpeechRecognizer()
-                scheduleListenRetry(200)
+                scheduleListenRetry(300)
             } else {
                 autoListenEnabled = false
                 updateOutput(
@@ -93,8 +94,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             submitPrompt(prompt)
         }
 
+        // Long-press on input box forces a fresh mic listen cycle
         etPrompt.setOnLongClickListener {
             autoListenEnabled = true
+            stopListening()
+            recreateSpeechRecognizer()
             ensureAudioPermissionAndListen()
             true
         }
@@ -129,7 +133,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     if (utteranceId == "ultron_last_chunk") {
                         isSpeaking = false
                         runOnUiThread {
-                            scheduleListenRetry(500)
+                            scheduleListenRetry(600)
                         }
                     }
                 }
@@ -138,7 +142,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onError(utteranceId: String?) {
                     isSpeaking = false
                     runOnUiThread {
-                        scheduleListenRetry(500)
+                        scheduleListenRetry(600)
                     }
                 }
             })
@@ -153,7 +157,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (granted) {
             setupSpeechRecognizer()
-            scheduleListenRetry(200)
+            scheduleListenRetry(300)
         } else {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -170,6 +174,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListening = true
+                    if (!isBusyRequest && !isSpeaking) {
+                        tvOutput.text = "Mic sun raha hai... 'Hello Ultron' bolein."
+                    }
                 }
 
                 override fun onBeginningOfSpeech() {}
@@ -185,7 +192,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onError(error: Int) {
                     isListening = false
                     recreateSpeechRecognizer()
-                    scheduleListenRetry(800)
+                    if (!isBusyRequest && !isSpeaking) {
+                        tvOutput.text = "Mic status ($error) — dobara sunne ki koshish jaari..."
+                    }
+                    scheduleListenRetry(1000)
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -196,7 +206,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     if (heardText.isNotEmpty()) {
                         handleSpokenPhrase(heardText)
                     } else {
-                        scheduleListenRetry(700)
+                        scheduleListenRetry(800)
                     }
                 }
 
@@ -226,7 +236,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun scheduleListenRetry(delayMs: Long) {
         if (!autoListenEnabled || isBusyRequest || isSpeaking) return
-        scope.launch {
+        retryJob?.cancel()
+        retryJob = scope.launch {
             delay(delayMs)
             if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
                 if (speechRecognizer == null) {
@@ -246,7 +257,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
@@ -256,11 +266,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } catch (_: Exception) {
             isListening = false
             recreateSpeechRecognizer()
-            scheduleListenRetry(900)
+            scheduleListenRetry(1000)
         }
     }
 
     private fun stopListening() {
+        retryJob?.cancel()
         isListening = false
         try {
             speechRecognizer?.stopListening()
@@ -297,7 +308,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun submitPrompt(prompt: String) {
         if (prompt.isEmpty()) {
             updateOutput("Pehle koi command likhein ya bolein.", speak = false)
-            scheduleListenRetry(700)
+            scheduleListenRetry(800)
             return
         }
 
@@ -309,7 +320,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             isSpeaking = false
             tts?.stop()
             updateOutput("Chat memory aur screen clear kar di gayi hai, Shehzada.", speak = false)
-            scheduleListenRetry(600)
+            scheduleListenRetry(700)
             return
         }
 
@@ -318,7 +329,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             isSpeaking = false
             tts?.stop()
             updateOutput("Voice output mute kar diya gaya hai.", speak = false)
-            scheduleListenRetry(600)
+            scheduleListenRetry(700)
             return
         }
 
@@ -344,7 +355,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (lower == "show notes" || lower == "my notes") {
             updateOutput(getSavedNotesText(), speak = false)
-            scheduleListenRetry(700)
+            scheduleListenRetry(800)
             return
         }
 
@@ -380,7 +391,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             isBusyRequest = false
 
             if (!shouldSpeak && !isSpeaking) {
-                scheduleListenRetry(800)
+                scheduleListenRetry(900)
             }
         }
     }
