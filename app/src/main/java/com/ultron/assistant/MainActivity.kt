@@ -239,6 +239,36 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun startListening() {
+        if (isFinishing || isDestroyed || isListening || isTtsSpeaking()) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        if (speechRecognizer == null) {
+            setupSpeechRecognizer()
+        }
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        }
+        try {
+            speechRecognizer?.startListening(intent)
+        } catch (_: Exception) {
+            isListening = false
+        }
+    }
+
+    private fun stopListening() {
+        isListening = false
+        try {
+            speechRecognizer?.stopListening()
+        } catch (_: Exception) {
+        }
+    }
+
     private fun processVoiceCommand(spoken: String) {
         val lower = spoken.lowercase(Locale.ROOT).trim()
 
@@ -515,3 +545,46 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     }
                 }
             }
+
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String?) {
+                if (id == utteranceId) {
+                    mainHandler.post {
+                        releaseFocusAfterTts()
+                        onComplete?.invoke()
+                        if (autoListen) {
+                            startListening()
+                        }
+                    }
+                }
+            }
+        })
+
+        val params = Bundle().apply {
+            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+        }
+        if (isTtsReady) {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+        } else {
+            mainHandler.post {
+                releaseFocusAfterTts()
+                onComplete?.invoke()
+                if (autoListen) {
+                    startListening()
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        stopListening()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        releaseFocusAfterTts()
+        super.onDestroy()
+    }
+}
