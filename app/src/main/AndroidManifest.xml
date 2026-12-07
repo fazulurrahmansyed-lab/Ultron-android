@@ -1,76 +1,37 @@
-package com.ultron.assistant
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="[http://schemas.android.com/apk/res/android](http://schemas.android.com/apk/res/android)">
 
-import android.Manifest
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Bundle
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.widget.TextView
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.textfield.TextInputEditText
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
-import java.util.Locale
-import java.util.concurrent.TimeUnit
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
 
-    private val apiKey = BuildConfig.GEMINI_API_KEY
-    private val endpoint =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent"
+    <application
+        android:allowBackup="true"
+        android:label="ULTRON"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
-    private val ultonSystemInstruction =
-        "You are ULTRON, a sharp, direct, capable personal assistant. Address the user respectfully as Shehzada when fitting. Reply in short, clear, natural Roman English in plain text without markdown symbols like **, ##, emojis, or backticks."
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
-    private val client = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
-        .build()
+    </application>
 
-    private val scope = CoroutineScope(Dispatchers.Main + Job())
-
-    private var tts: TextToSpeech? = null
-    private var isTtsReady = false
-    private var isSpeaking = false
-    private var isMuted = false
-
-    private var speechRecognizer: SpeechRecognizer? = null
-    private var isListening = false
-    private var isBusyRequest = false
-    private var autoListenEnabled = true
-    private var retryJob: Job? = null
-
-    private val chatHistory = mutableListOf<Pair<String, String>>()
-
-    private lateinit var tvOutput: TextView
-    private lateinit var etPrompt: TextInputEditText
-    private lateinit var btnSend: MaterialButton
-
-    private val audioPermissionLauncher =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-            if (isGranted) {
-                setupSpeechRecognizer()
-                scheduleListenRetry(300)
-            } else {
-                autoListenEnabled = false
-                updateOutput(
-                    "Mic permission nahi mili, Shehzada
+</manifest>
