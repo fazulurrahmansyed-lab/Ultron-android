@@ -70,7 +70,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setSpeechRate(1.0f)
             tts?.setPitch(0.94f)
             isTtsReady = true
-            statusText.text = "ULTRON Locked — 'Hello Ultron, Shehzada idhar' bolein"
+            statusText.text = "ULTRON Locked — 'Hello Ultron, Shehzada is here' bolein"
         } else {
             statusText.text = "TTS init error ($status)"
         }
