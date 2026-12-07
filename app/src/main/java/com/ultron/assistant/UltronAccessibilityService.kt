@@ -176,7 +176,7 @@ class UltronAccessibilityService : AccessibilityService() {
             handler.postDelayed({
                 val r2 = rootInActiveWindow ?: return@postDelayed
                 if (!clickByKeywords(r2, listOf("search", "enter", "go"))) {
-                    pressImeAction(searchBox)
+                    tapBottomRight()
                 }
                 clearQueue()
             }, 500)
@@ -251,13 +251,6 @@ class UltronAccessibilityService : AccessibilityService() {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
         node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
-    }
-
-    private fun pressImeAction(node: AccessibilityNodeInfo) {
-        val args = Bundle().apply {
-            putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_MOVEMENT_GRANULARITY_INT, 0)
-        }
-        node.performAction(AccessibilityNodeInfo.ACTION_IME_ENTER, args)
     }
 
     private fun clickMatchingText(root: AccessibilityNodeInfo, target: String): Boolean {
