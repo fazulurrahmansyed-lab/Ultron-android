@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
             if (isGranted) {
                 setupSpeechRecognizer()
-                startContinuousListening()
+                scheduleListenRetry(200)
             } else {
                 autoListenEnabled = false
                 updateOutput(
@@ -129,14 +129,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     if (utteranceId == "ultron_last_chunk") {
                         isSpeaking = false
                         runOnUiThread {
-                            if (autoListenEnabled && !isBusyRequest) {
-                                scope.launch {
-                                    delay(500)
-                                    if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
-                                        startContinuousListening()
-                                    }
-                                }
-                            }
+                            scheduleListenRetry(500)
                         }
                     }
                 }
@@ -145,9 +138,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onError(utteranceId: String?) {
                     isSpeaking = false
                     runOnUiThread {
-                        if (autoListenEnabled && !isBusyRequest) {
-                            startContinuousListening()
-                        }
+                        scheduleListenRetry(500)
                     }
                 }
             })
@@ -162,7 +153,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (granted) {
             setupSpeechRecognizer()
-            startContinuousListening()
+            scheduleListenRetry(200)
         } else {
             audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
@@ -170,7 +161,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun setupSpeechRecognizer() {
         if (speechRecognizer != null) return
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) return
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            tvOutput.text = "Speech recognizer available nahi hai. Type karke command dein."
+            return
+        }
 
         speechRecognizer = SpeechRecognizer.createSpeechRecognizer(this).apply {
             setRecognitionListener(object : RecognitionListener {
@@ -190,14 +184,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                 override fun onError(error: Int) {
                     isListening = false
-                    if (autoListenEnabled && !isBusyRequest && !isSpeaking) {
-                        scope.launch {
-                            delay(600)
-                            if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
-                                startContinuousListening()
-                            }
-                        }
-                    }
+                    recreateSpeechRecognizer()
+                    scheduleListenRetry(800)
                 }
 
                 override fun onResults(results: Bundle?) {
@@ -207,20 +195,45 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                     if (heardText.isNotEmpty()) {
                         handleSpokenPhrase(heardText)
-                    } else if (autoListenEnabled && !isBusyRequest && !isSpeaking) {
-                        scope.launch {
-                            delay(600)
-                            if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
-                                startContinuousListening()
-                            }
-                        }
+                    } else {
+                        scheduleListenRetry(700)
                     }
                 }
 
-                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val partial = partialResults
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        ?.trim()
+                        .orEmpty()
+                    if (partial.isNotEmpty() && !isBusyRequest && !isSpeaking) {
+                        etPrompt.setText(partial)
+                    }
+                }
 
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
+        }
+    }
+
+    private fun recreateSpeechRecognizer() {
+        try {
+            speechRecognizer?.destroy()
+        } catch (_: Exception) {
+        }
+        speechRecognizer = null
+    }
+
+    private fun scheduleListenRetry(delayMs: Long) {
+        if (!autoListenEnabled || isBusyRequest || isSpeaking) return
+        scope.launch {
+            delay(delayMs)
+            if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
+                if (speechRecognizer == null) {
+                    setupSpeechRecognizer()
+                }
+                startContinuousListening()
+            }
         }
     }
 
@@ -233,6 +246,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
             )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US")
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
         }
@@ -241,6 +255,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             recognizer.startListening(intent)
         } catch (_: Exception) {
             isListening = false
+            recreateSpeechRecognizer()
+            scheduleListenRetry(900)
         }
     }
 
@@ -281,6 +297,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun submitPrompt(prompt: String) {
         if (prompt.isEmpty()) {
             updateOutput("Pehle koi command likhein ya bolein.", speak = false)
+            scheduleListenRetry(700)
             return
         }
 
@@ -292,6 +309,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             isSpeaking = false
             tts?.stop()
             updateOutput("Chat memory aur screen clear kar di gayi hai, Shehzada.", speak = false)
+            scheduleListenRetry(600)
             return
         }
 
@@ -300,6 +318,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             isSpeaking = false
             tts?.stop()
             updateOutput("Voice output mute kar diya gaya hai.", speak = false)
+            scheduleListenRetry(600)
             return
         }
 
@@ -325,6 +344,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
         if (lower == "show notes" || lower == "my notes") {
             updateOutput(getSavedNotesText(), speak = false)
+            scheduleListenRetry(700)
             return
         }
 
@@ -359,11 +379,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             btnSend.isEnabled = true
             isBusyRequest = false
 
-            if (autoListenEnabled && !shouldSpeak && !isSpeaking) {
-                delay(800)
-                if (autoListenEnabled && !isBusyRequest && !isSpeaking && !isListening) {
-                    startContinuousListening()
-                }
+            if (!shouldSpeak && !isSpeaking) {
+                scheduleListenRetry(800)
             }
         }
     }
@@ -481,8 +498,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         autoListenEnabled = false
         isSpeaking = false
         stopListening()
-        speechRecognizer?.destroy()
-        speechRecognizer = null
+        recreateSpeechRecognizer()
         tts?.stop()
         tts?.shutdown()
         scope.cancel()
