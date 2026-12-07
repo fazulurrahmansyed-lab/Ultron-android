@@ -34,9 +34,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var isTtsReady = false
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
-    private var isDictationMode = false
-    private val dictatedChunks = mutableListOf<String>()
-    private val appQueue = ArrayDeque<Pair<String, String>>()
+
+    private var isShehzadaSessionActive = false
+    private var isWaitingForChatMessage = false
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioFocusRequest: AudioFocusRequest? = null
 
@@ -49,16 +50,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         listenButton = findViewById(R.id.listenButton)
 
         requestPermissionsIfNeeded()
-
         tts = TextToSpeech(this, this)
         setupSpeechRecognizer()
 
         listenButton.setOnClickListener {
-            if (!isDictationMode) {
-                startWakeGreeting()
-            } else {
-                processDictatedBuffer()
-            }
+            isShehzadaSessionActive = true
+            speak("Ji Shehzada, main tayar hoon. Apna step-by-step command bolein.")
         }
     }
 
@@ -73,9 +70,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setSpeechRate(1.0f)
             tts?.setPitch(0.94f)
             isTtsReady = true
-            statusText.text = "ULTRON Online — Command bolein ya 'Hello' kahein"
+            statusText.text = "ULTRON Locked — 'Hello Ultron, Shehzada idhar' bolein"
         } else {
-            statusText.text = "TTS initialization failed ($status)"
+            statusText.text = "TTS init error ($status)"
         }
     }
 
@@ -118,13 +115,13 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             needed.add(Manifest.permission.ANSWER_PHONE_CALLS)
         }
         if (needed.isNotEmpty()) {
-            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 202)
+            ActivityCompat.requestPermissions(this, needed.toTypedArray(), 303)
         }
     }
 
     private fun setupSpeechRecognizer() {
         if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            statusText.text = "Speech recognition unavailable on this device"
+            statusText.text = "Speech recognition unavailable"
             return
         }
 
@@ -133,10 +130,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListening = true
-                    statusText.text = if (isDictationMode) {
-                        "Message sun raha hoon... 'message bhej do' ya 'okay' bolein"
-                    } else {
-                        "Sun raha hoon... 'Hello' ya command bolein"
+                    statusText.text = when {
+                        isWaitingForChatMessage -> "Chat message sun raha hoon... jo bhejna hai bolein"
+                        isShehzadaSessionActive -> "Shehzada command sun raha hoon..."
+                        else -> "Wake phrase ka intezar: 'Hello Ultron, Shehzada idhar'"
                     }
                 }
 
@@ -145,7 +142,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 }
 
                 override fun onRmsChanged(rmsdB: Float) {}
-
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
@@ -155,7 +151,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onError(error: Int) {
                     isListening = false
                     mainHandler.postDelayed({
-                        if (!isFinishing && !isDestroyed && !isTtsSpeaking() && appQueue.isEmpty()) {
+                        if (!isFinishing && !isDestroyed && !isTtsSpeaking()) {
                             startListening()
                         }
                     }, 450)
@@ -167,10 +163,10 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     val spoken = matches?.firstOrNull()?.trim().orEmpty()
                     if (spoken.isNotEmpty()) {
                         transcriptText.text = spoken
-                        handleCommand(spoken)
+                        handleSpokenText(spoken)
                     }
                     mainHandler.postDelayed({
-                        if (!isFinishing && !isDestroyed && !isTtsSpeaking() && appQueue.isEmpty()) {
+                        if (!isFinishing && !isDestroyed && !isTtsSpeaking()) {
                             startListening()
                         }
                     }, 300)
@@ -186,6 +182,171 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
                 override fun onEvent(eventType: Int, params: Bundle?) {}
             })
+        }
+    }
+
+    private fun handleSpokenText(spoken: String) {
+        val lower = spoken.lowercase(Locale.ROOT).trim()
+
+        if (lower.contains("receive call ultron receive call") ||
+            (lower.contains("receive call") && lower.contains("ultron"))
+        ) {
+            answerIncomingCall()
+            return
+        }
+
+        val hasHelloUltron = lower.contains("hello ultron") || lower.contains("hello ulton")
+        val hasShehzadaIdhar = lower.contains("shehzada idhar") || lower.contains("shehzada")
+
+        if (!isShehzadaSessionActive) {
+            if (hasHelloUltron && hasShehzadaIdhar) {
+                isShehzadaSessionActive = true
+                speak("Ji Shehzada, main pehchan gaya. Aap kya karna chahte hain?")
+            } else {
+                statusText.text = "Sirf Shehzada ke wake phrase par active hoga"
+            }
+            return
+        }
+
+        if (isWaitingForChatMessage) {
+            val msgToSend = spoken.trim()
+            if (msgToSend.isNotEmpty()) {
+                isWaitingForChatMessage = false
+                UltronAccessibilityService.sendWhatsAppMessageNow(msgToSend) { doneReply ->
+                    speak(doneReply)
+                }
+            }
+            return
+        }
+
+        val contact = extractWhatsAppChatContact(spoken)
+        if (contact != null) {
+            isWaitingForChatMessage = false
+            UltronAccessibilityService.startWhatsAppChatStep(contact) { readyContact ->
+                isWaitingForChatMessage = true
+                speak(
+                    "Ji Shehzada main WhatsApp khol chuka hoon aur $readyContact friend ki chatting mein main ready hoon. Aap kya bolna kya bhejna chahte ho?"
+                )
+            }
+            speak("Ji Shehzada, WhatsApp khol kar $contact ki chat mein ja raha hoon.", autoListen = false) {
+                launchPackage("com.whatsapp", "WhatsApp")
+            }
+            return
+        }
+
+        if (lower.contains("youtube") && lower.contains("like")) {
+            UltronAccessibilityService.startYouTubeLike { doneReply ->
+                speak(doneReply)
+            }
+            speak("Ji Shehzada, YouTube video like kar raha hoon.", autoListen = false) {
+                launchPackage("com.google.android.youtube", "YouTube")
+            }
+            return
+        }
+
+        val ytQuery = extractYouTubeSearch(spoken)
+        if (ytQuery != null) {
+            UltronAccessibilityService.startYouTubeSearch(ytQuery) { doneReply ->
+                speak(doneReply)
+            }
+            speak("Ji Shehzada, YouTube par $ytQuery search kar raha hoon.", autoListen = false) {
+                launchPackage("com.google.android.youtube", "YouTube")
+            }
+            return
+        }
+
+        when {
+            lower.contains("whatsapp") -> {
+                speak("Ji Shehzada, WhatsApp khol raha hoon.", autoListen = false) {
+                    launchPackage("com.whatsapp", "WhatsApp")
+                }
+            }
+            lower.contains("youtube") -> {
+                speak("Ji Shehzada, YouTube khol raha hoon.", autoListen = false) {
+                    launchPackage("com.google.android.youtube", "YouTube")
+                }
+            }
+            lower.contains("instagram") || lower.contains("insta") -> {
+                speak("Ji Shehzada, Instagram khol raha hoon.", autoListen = false) {
+                    launchPackage("com.instagram.android", "Instagram")
+                }
+            }
+        }
+    }
+
+    private fun extractWhatsAppChatContact(spoken: String): String? {
+        val lower = spoken.lowercase(Locale.ROOT)
+        if (!lower.contains("whatsapp") && !lower.contains("chat") && !lower.contains("rizwan")) {
+            return null
+        }
+
+        val nameMatch = Regex(
+            "(?:friend\\s+)?([A-Za-z0-9_]+)\\s+(?:ki\\s+)?(?:chat|chatting|message|msg)",
+            RegexOption.IGNORE_CASE
+        ).find(spoken)
+
+        if (nameMatch != null) {
+            val candidate = nameMatch.groupValues[1].trim()
+            val blocked = setOf("whatsapp", "mera", "mere", "uska", "uski", "open", "kholo", "khol")
+            if (candidate.lowercase(Locale.ROOT) !in blocked) {
+                return candidate
+            }
+        }
+
+        if (lower.contains("rizwan")) return "Rizwan"
+        return null
+    }
+
+    private fun extractYouTubeSearch(spoken: String): String? {
+        val lower = spoken.lowercase(Locale.ROOT)
+        if (!lower.contains("youtube") && !lower.contains("search")) return null
+
+        val match = Regex("(?:search|dhundo|chalao|play)\\s+(.+)", RegexOption.IGNORE_CASE).find(spoken)
+        val raw = match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        if (raw.isEmpty()) return null
+
+        return raw.replace(Regex("\\b(youtube mein|on youtube|youtube par|bolte hi|search karo)\\b", RegexOption.IGNORE_CASE), "")
+            .trim()
+            .takeIf { it.isNotEmpty() }
+    }
+
+    private fun answerIncomingCall() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)
+                == PackageManager.PERMISSION_GRANTED
+            ) {
+                val tm = getSystemService(TELECOM_SERVICE) as TelecomManager
+                try {
+                    @Suppress("MissingPermission")
+                    tm.acceptRingingCall()
+                    speak("Ji Shehzada, call receive kar raha hoon.")
+                } catch (_: Exception) {
+                    speak("Shehzada, is phone ka Android system call receive karne se rok raha hai.")
+                }
+            } else {
+                requestPermissionsIfNeeded()
+                speak("Shehzada, pehle phone call ki permission allow karein.")
+            }
+        } else {
+            speak("Shehzada, call receive karne ke liye Android 8 ya us se upar ka version chahiye.")
+        }
+    }
+
+    private fun launchPackage(pkg: String, label: String) {
+        val intent = Intent(Intent.ACTION_MAIN).apply {
+            setPackage(pkg)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+            val fallback = packageManager.getLaunchIntentForPackage(pkg)
+            if (fallback != null) {
+                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(fallback)
+            } else {
+                statusText.text = "$label install nahi hai"
+            }
         }
     }
 
@@ -227,7 +388,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         stopListening()
         requestFocusForTts()
 
-        val utteranceId = "ULTRON_MSG_${System.currentTimeMillis()}"
+        val utteranceId = "ULTRON_UTTERANCE_${System.currentTimeMillis()}"
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String?) {
                 mainHandler.post {
@@ -240,7 +401,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     mainHandler.post {
                         releaseFocusAfterTts()
                         onComplete?.invoke()
-                        if (autoListen && appQueue.isEmpty()) {
+                        if (autoListen) {
                             startListening()
                         }
                     }
@@ -253,7 +414,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     mainHandler.post {
                         releaseFocusAfterTts()
                         onComplete?.invoke()
-                        if (autoListen && appQueue.isEmpty()) {
+                        if (autoListen) {
                             startListening()
                         }
                     }
@@ -270,244 +431,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         } else {
             releaseFocusAfterTts()
             onComplete?.invoke()
-            if (autoListen && appQueue.isEmpty()) {
+            if (autoListen) {
                 startListening()
             }
         }
     }
 
-    private fun startWakeGreeting() {
-        isDictationMode = true
-        dictatedChunks.clear()
-        transcriptText.text = ""
-        speak("Ji Shehzada, main tayar hoon. Apna command ya message bolein.")
-    }
-
-    private fun handleCommand(spoken: String) {
-        val lower = spoken.lowercase(Locale.ROOT).trim()
-
-        if (lower.contains("call receive") || lower.contains("receive call") || lower.contains("answer call")) {
-            attemptAnswerCall()
-            return
-        }
-
-        if (lower.contains("youtube") && lower.contains("like")) {
-            UltronAccessibilityService.queueYouTubeLike()
-            speak("YouTube video like kar raha hoon.", autoListen = false) {
-                launchApp("com.google.android.youtube", "YouTube")
-            }
-            return
-        }
-
-        val ytQuery = extractYouTubeSearchQuery(spoken)
-        if (ytQuery != null) {
-            UltronAccessibilityService.queueYouTubeSearch(ytQuery)
-            speak("YouTube par $ytQuery search kar raha hoon.", autoListen = false) {
-                launchApp("com.google.android.youtube", "YouTube")
-            }
-            return
-        }
-
-        val waParsed = extractDirectMessage(spoken, platform = "whatsapp")
-        if (waParsed != null) {
-            val (name, body) = waParsed
-            isDictationMode = false
-            dictatedChunks.clear()
-            triggerWhatsAppSend(name, body)
-            return
-        }
-
-        val igParsed = extractDirectMessage(spoken, platform = "instagram")
-        if (igParsed != null) {
-            val (name, body) = igParsed
-            isDictationMode = false
-            dictatedChunks.clear()
-            UltronAccessibilityService.queueInstagramMessage(name, body)
-            speak("Instagram par $name ko message bhej raha hoon.", autoListen = false) {
-                launchApp("com.instagram.android", "Instagram")
-            }
-            return
-        }
-
-        val apps = extractAppSequence(lower)
-        if (apps.isNotEmpty()) {
-            startAppSequence(apps)
-            return
-        }
-
-        if (!isDictationMode) {
-            if (lower.contains("hello") || lower.contains("hi") || lower.contains("ultron")) {
-                startWakeGreeting()
-            }
-            return
-        }
-
-        val triggerSend = lower.contains("message bhej do") ||
-            lower.contains("bhej do") ||
-            lower.endsWith("okay") ||
-            lower.endsWith("ok") ||
-            lower.endsWith("send")
-
-        val cleaned = spoken
-            .replace(Regex("\\b(message bhej do|bhej do|okay|ok|send)\\b", RegexOption.IGNORE_CASE), "")
-            .trim()
-
-        if (cleaned.isNotEmpty()) {
-            dictatedChunks.add(cleaned)
-            transcriptText.text = dictatedChunks.joinToString(" ")
-        }
-
-        if (triggerSend) {
-            processDictatedBuffer()
-        }
-    }
-
-    private fun processDictatedBuffer() {
-        val full = dictatedChunks.joinToString(" ").trim()
-        isDictationMode = false
-        dictatedChunks.clear()
-
-        if (full.isEmpty()) {
-            speak("Koi message sunai nahi diya Shehzada, dobara bolein.")
-            return
-        }
-
-        val parsed = parseNameAndMessage(full)
-        if (parsed == null) {
-            speak("Naam aur message saaf nahi sunai diya, dobara bolein.")
-            return
-        }
-
-        val (recipient, body) = parsed
-        triggerWhatsAppSend(recipient, body)
-    }
-
-    private fun triggerWhatsAppSend(recipientName: String, messageBody: String) {
-        UltronAccessibilityService.queueWhatsAppMessage(recipientName, messageBody)
-        speak("WhatsApp par $recipientName ko message bhej raha hoon.", autoListen = false) {
-            launchApp("com.whatsapp", "WhatsApp")
-        }
-    }
-
-    private fun extractYouTubeSearchQuery(spoken: String): String? {
-        val lower = spoken.lowercase(Locale.ROOT)
-        if (!lower.contains("youtube") && !lower.contains("search")) return null
-
-        val match = Regex("(?:search|dhundo|chalao|play)\\s+(.+)", RegexOption.IGNORE_CASE).find(spoken)
-        val raw = match?.groupValues?.getOrNull(1)?.trim().orEmpty()
-        if (raw.isEmpty()) return null
-
-        return raw.replace(Regex("\\b(youtube mein|on youtube|youtube par|bolte hi|search karo)\\b", RegexOption.IGNORE_CASE), "")
-            .trim()
-            .takeIf { it.isNotEmpty() }
-    }
-
-    private fun extractDirectMessage(spoken: String, platform: String): Pair<String, String>? {
-        val lower = spoken.lowercase(Locale.ROOT)
-        if (!lower.contains(platform)) return null
-        if (!lower.contains("message") && !lower.contains("msg") && !lower.contains("send")) return null
-
-        val afterNamePattern = Regex(
-            "(?:friend\\s+)?([A-Za-z0-9_]+)\\s+(?:ko\\s+|to\\s+)?(?:message|msg|send)\\s+(?:daalo|karo|bhejo|do)?\\s*(.+?)(?:\\s+(?:message bhej do|bhej do|okay|ok|send))?$",
-            RegexOption.IGNORE_CASE
-        ).find(spoken)
-
-        if (afterNamePattern != null) {
-            val recipient = afterNamePattern.groupValues[1].trim()
-            val body = afterNamePattern.groupValues[2].trim()
-            if (recipient.isNotEmpty() && body.isNotEmpty()) {
-                return Pair(recipient, body)
-            }
-        }
-
-        return parseNameAndMessage(spoken)
-    }
-
-    private fun parseNameAndMessage(input: String): Pair<String, String>? {
-        val cleaned = input
-            .replace(Regex("\\b(whatsapp|instagram|open karke|open karo|ko|friend|message daalo|message karo|message bhej do|bhej do|bol ke|okay|ok)\\b", RegexOption.IGNORE_CASE), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-
-        val parts = cleaned.split(" ", limit = 2)
-        if (parts.size < 2 || parts[0].isBlank() || parts[1].isBlank()) return null
-        return Pair(parts[0].trim(), parts[1].trim())
-    }
-
-    private fun extractAppSequence(lower: String): List<Pair<String, String>> {
-        val hasOpenWord = lower.contains("open") || lower.contains("kholo") || lower.contains("khol") || lower.contains("launch")
-        val list = mutableListOf<Pair<String, String>>()
-
-        if (lower.contains("whatsapp")) list.add("com.whatsapp" to "WhatsApp")
-        if (lower.contains("youtube")) list.add("com.google.android.youtube" to "YouTube")
-        if (lower.contains("instagram") || lower.contains("insta")) list.add("com.instagram.android" to "Instagram")
-        if (lower.contains("facebook") || lower.contains("fb")) list.add("com.facebook.katana" to "Facebook")
-
-        return if (hasOpenWord || list.size >= 2) list else emptyList()
-    }
-
-    private fun startAppSequence(apps: List<Pair<String, String>>) {
-        appQueue.clear()
-        appQueue.addAll(apps)
-        val names = apps.joinToString(", ") { it.second }
-        speak("$names khol raha hoon.", autoListen = false) {
-            runQueueStep()
-        }
-    }
-
-    private fun runQueueStep() {
-        val next = appQueue.removeFirstOrNull()
-        if (next == null) {
-            isDictationMode = true
-            speak("Apps khul gayin Shehzada. Ab jo message bhejna hai bolein.", autoListen = true)
-            return
-        }
-        launchApp(next.first, next.second)
-        mainHandler.postDelayed({ runQueueStep() }, 2200)
-    }
-
-    private fun launchApp(pkg: String, label: String) {
-        val intent = Intent(Intent.ACTION_MAIN).apply {
-            setPackage(pkg)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        try {
-            startActivity(intent)
-        } catch (_: Exception) {
-            val fallback = packageManager.getLaunchIntentForPackage(pkg)
-            if (fallback != null) {
-                fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                startActivity(fallback)
-            } else {
-                statusText.text = "$label install nahi hai"
-            }
-        }
-    }
-
-    private fun attemptAnswerCall() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.ANSWER_PHONE_CALLS)
-                == PackageManager.PERMISSION_GRANTED
-            ) {
-                val tm = getSystemService(TELECOM_SERVICE) as TelecomManager
-                try {
-                    @Suppress("MissingPermission")
-                    tm.acceptRingingCall()
-                    speak("Call receive kar raha hoon.")
-                } catch (_: Exception) {
-                    speak("Is device par Android call receive karne se rok raha hai.")
-                }
-            } else {
-                requestPermissionsIfNeeded()
-                speak("Pehle phone call permission allow karein.")
-            }
-        } else {
-            speak("Call receive karne ke liye Android 8 ya us se upar chahiye.")
-        }
-    }
-
     private fun startListening() {
-        if (isListening || speechRecognizer == null || isTtsSpeaking() || appQueue.isNotEmpty()) return
+        if (isListening || speechRecognizer == null || isTtsSpeaking()) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED
         ) {
@@ -539,7 +470,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     override fun onResume() {
         super.onResume()
         mainHandler.postDelayed({
-            if (!isTtsSpeaking() && appQueue.isEmpty()) {
+            if (!isTtsSpeaking()) {
                 startListening()
             }
         }, 400)
@@ -552,7 +483,6 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
-        appQueue.clear()
         releaseFocusAfterTts()
         speechRecognizer?.destroy()
         tts?.stop()
