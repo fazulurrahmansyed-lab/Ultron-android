@@ -1,4 +1,4 @@
-package com.ultron.assistant
+qpackage com.ultron.assistant
 
 import android.Manifest
 import android.content.Intent
@@ -44,6 +44,8 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
     private var isAwake = false
+    private var awaitingWhatsAppChoice = false
+    private var awaitingWhatsAppMessage = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -238,7 +240,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 override fun onReadyForSpeech(params: Bundle?) {
                     isListening = true
                     statusText.text = if (isAwake) {
-                        "Shahzada sun raha hoon... command bolein"
+                        "Shehzada sun raha hoon... command bolein"
                     } else {
                         "Bolein: 'Hello Ultron' ya 'Shehzada is here'"
                     }
@@ -368,25 +370,67 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             }
             return
         }
+        if (awaitingWhatsAppChoice) {
+            when {
+                normalized.contains("first") || normalized.contains("pehla") || normalized.contains("1") -> {
+                    awaitingWhatsAppChoice = false
+                    awaitingWhatsAppMessage = true
+                    openAppByPackage("com.whatsapp", "WhatsApp")
+                    mainHandler.postDelayed({
+                        speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true)
+                    }, 900)
+                    return
+                }
+                normalized.contains("second") || normalized.contains("dusra") || normalized.contains("doosra") || normalized.contains("2") -> {
+                    awaitingWhatsAppChoice = false
+                    awaitingWhatsAppMessage = true
+                    val launchedSecond = openDualWhatsApp()
+                    if (!launchedSecond) {
+                        openAppByPackage("com.whatsapp", "WhatsApp")
+                    }
+                    mainHandler.postDelayed({
+                        speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true)
+                    }, 900)
+                    return
+                }
+                else -> {
+                    speak("Shehzada, first wala ya second wala boliye.", resumeListeningAfter = true)
+                    return
+                }
+            }
+        }
+
+        if (awaitingWhatsAppMessage) {
+            val parsed = extractWhatsAppContactAndMessage(spoken)
+            if (parsed != null) {
+                awaitingWhatsAppMessage = false
+                val (contact, msg) = parsed
+                speak("Ji Shehzada, $contact ko message daal raha hoon.", resumeListeningAfter = false)
+                UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
+                    speak(reply)
+                }
+            } else {
+                speak("Shehzada, naam aur message saath boliye, jaise Rizwan ko message bhejo Assalamu Alaikum.", resumeListeningAfter = true)
+            }
+            return
+        }
 
         if (normalized.contains("whatsapp")) {
             val parsed = extractWhatsAppContactAndMessage(spoken)
             if (parsed != null) {
                 val (contact, msg) = parsed
-                speak("Ji Shehzada, WhatsApp open karke $contact ko '$msg' bhej raha hoon.", resumeListeningAfter = false) {
-                    openAppByPackage("com.whatsapp", "WhatsApp")
-                    UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
-                        speak(reply)
-                    }
+                speak("Ji Shehzada, WhatsApp open karke $contact ko '$msg' bhej raha hoon.", resumeListeningAfter = false)
+                openAppByPackage("com.whatsapp", "WhatsApp")
+                UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
+                    speak(reply)
                 }
             } else {
-                speak("Ji Shehzada, WhatsApp open kar raha hoon.", resumeListeningAfter = false) {
-                    openAppByPackage("com.whatsapp", "WhatsApp")
-                }
+                awaitingWhatsAppChoice = true
+                speak("Kaunsa WhatsApp open karna hai, first wala ya second wala?", resumeListeningAfter = true)
             }
             return
         }
-
+        
         when {
             normalized.contains("who are you") || normalized.contains("tell me about yourself") || normalized.contains("tum kaun ho") -> {
                 speak("Main ULTRON hoon Shehzada, aapka personal voice assistant. Har kaam ke liye hazir hoon.")
@@ -515,10 +559,24 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             startActivity(intent)
         } else {
             statusText.text = "$label install nahi hai"
-            speak("Shahzada, is device mein $label install nahi mila.")
+            speak("Shehzada, is device mein $label install nahi mila.")
         }
     }
-
+    private fun openDualWhatsApp(): Boolean {
+        return try {
+            val intent = packageManager.getLaunchIntentForPackage("com.whatsapp")
+            if (intent != null) {
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                true
+            } else {
+                false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+    
     private fun acquireAudioFocus() {
         val am = getSystemService(AUDIO_SERVICE) as AudioManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
