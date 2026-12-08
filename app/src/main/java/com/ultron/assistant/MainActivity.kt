@@ -500,5 +500,20 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
-            
-            
+            try {
+                startActivity(viewIntent)
+            } catch (_: Exception) {
+            }
+            speak("Shehzada, is phone mein $appLabel install nahi mila.", resumeListeningAfter = false)
+            false
+        }
+    }
+
+    override fun onDestroy() {
+        stopListeningSafe()
+        tts?.stop()
+        tts?.shutdown()
+        speechRecognizer?.destroy()
+        super.onDestroy()
+    }
+}
