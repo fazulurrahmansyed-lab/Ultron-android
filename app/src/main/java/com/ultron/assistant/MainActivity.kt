@@ -325,37 +325,38 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun handleSpokenCommand(spoken: String) {
+        private fun handleSpokenCommand(spoken: String) {
         val lower = spoken.lowercase(Locale.ROOT).trim()
         val normalized = lower
-    .replace("all trance", "ultron")
-    .replace("ultran", "ultron")
-    .replace("shahzada", "shehzada")
-    .trim()
-    
+            .replace("all trance", "ultron")
+            .replace("ultran", "ultron")
+            .replace("wake up all trance", "wake up ultron")
+            .replace("shahzada", "shehzada")
+            .replace("shehzada", "shehzada")
+            .trim()
 
-        val hasWakeWord = lower.contains("hello ultron") ||
-            lower.contains("shehzada is here") ||
-            lower.contains("shehzada is here")
+        val hasWakeWord = normalized.contains("hello ultron") ||
+            normalized.contains("wake up ultron") ||
+            normalized.contains("shehzada is here")
 
         if (!isAwake) {
             if (hasWakeWord) {
                 isAwake = true
                 speak("Ji Shehzada, main hazir hoon. Bataiye kya kaam karna hai?")
             } else {
-                statusText.text = "Wake word bolein: 'Hello Ultron' ya 'Shehzada is here'"
+                statusText.text = "Wake word bolein: 'Hello Ultron', 'Wake up Ultron' ya 'Shehzada is here'"
                 mainHandler.postDelayed({ startListeningSafe() }, 700)
             }
             return
         }
 
-        if (lower.contains("receive call") || lower.contains("call receive") || lower.contains("answer call") || lower.contains("call uthao")) {
+        if (normalized.contains("receive call") || normalized.contains("call receive") || normalized.contains("answer call")) {
             receiveIncomingCall()
             return
         }
 
-        if (lower.contains("phonepe") || lower.contains("scan") || lower.contains("pay")) {
-            val amount = extractAmount(lower)
+        if (normalized.contains("phonepe") || normalized.contains("scan") || normalized.contains("pay")) {
+            val amount = extractAmount(normalized)
             if (amount != null) {
                 speak("Ji Shehzada, PhonePe scan open kar raha hoon aur $amount rupees ke liye taiyar hoon.", resumeListeningAfter = false) {
                     openPhonePeAndScan(amount)
@@ -368,7 +369,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             return
         }
 
-        if (lower.contains("whatsapp")) {
+        if (normalized.contains("whatsapp")) {
             val parsed = extractWhatsAppContactAndMessage(spoken)
             if (parsed != null) {
                 val (contact, msg) = parsed
@@ -387,22 +388,11 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         }
 
         when {
-            lower.contains("youtube") -> {
-                speak("Ji Shehzada, YouTube open kar raha hoon.", resumeListeningAfter = false) {
-                    openAppByPackage("com.google.android.youtube", "YouTube")
-                }
+            normalized.contains("who are you") || normalized.contains("tell me about yourself") || normalized.contains("tum kaun ho") -> {
+                speak("Main ULTRON hoon Shehzada, aapka personal voice assistant. Har kaam ke liye hazir hoon.")
             }
-            lower.contains("instagram") || lower.contains("insta") -> {
-                speak("Ji Shehzada, Instagram open kar raha hoon.", resumeListeningAfter = false) {
-                    openAppByPackage("com.instagram.android", "Instagram")
-                }
-            }
-            lower.contains("facebook") || lower.contains("fb") -> {
-                speak("Ji Shehzada, Facebook open kar raha hoon.", resumeListeningAfter = false) {
-                    openAppByPackage("com.facebook.katana", "Facebook")
-                }
-            }
-                        normalized.contains("what are you doing") || normalized.contains("kya kar rahe") -> {
+
+            normalized.contains("what are you doing") || normalized.contains("kya kar rahe") -> {
                 speak("Ji Shehzada, main aapki har command ke liye ready hoon. Bataiye kya kaam karna hai?")
             }
 
@@ -411,23 +401,46 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 speak("Abhi waqt $currentTime ho raha hai, Shehzada.")
             }
 
+            normalized.contains("date") || normalized.contains("today") || normalized.contains("tareekh") || normalized.contains("aaj kya hai") -> {
+                val currentDate = SimpleDateFormat("dd MMMM yyyy, EEEE", Locale.getDefault()).format(Date())
+                speak("Aaj $currentDate hai, Shehzada.")
+            }
+
             normalized.contains("battery") || normalized.contains("charge") -> {
                 val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
                 val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                 speak("Phone ki battery $level percent hai, Shehzada.")
             }
 
-            normalized.contains("stop listening") || normalized.contains("chup raho") -> {
+            normalized.contains("stop listening") || normalized.contains("stop listen") || normalized.contains("chup raho") -> {
                 stopListeningSafe()
                 speak("Theek hai Shehzada, main abhi silent ho raha hoon.", resumeListeningAfter = false)
             }
-            
+
+            normalized.contains("youtube") -> {
+                speak("Ji Shehzada, YouTube open kar raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.google.android.youtube", "YouTube")
+                }
+            }
+
+            normalized.contains("instagram") || normalized.contains("insta") -> {
+                speak("Ji Shehzada, Instagram open kar raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.instagram.android", "Instagram")
+                }
+            }
+
+            normalized.contains("facebook") || normalized.contains("fb") -> {
+                speak("Ji Shehzada, Facebook open kar raha hoon.", resumeListeningAfter = false) {
+                    openAppByPackage("com.facebook.katana", "Facebook")
+                }
+            }
+
             else -> {
                 speak("Ji Shehzada, maine suna: $spoken. Bataiye is par kya karna hai?")
             }
         }
-    }
-
+        }
+        
     private fun extractAmount(lower: String): String? {
         val match = Regex("(?:rs\\.?|rupees|ruppe|amount|scan)?\\s*(\\d+(?:\\.\\d{1,2})?)").find(lower)
         return match?.groupValues?.getOrNull(1)
