@@ -210,5 +210,45 @@ class MainActivity : AppCompatActivity() {
         if (!isAwake || isListening || isSpeakingNow || isFinishing || isDestroyed) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-      
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+
+        try {
+            isListening = true
+            speechRecognizer?.startListening(intent)
+        } catch (_: Exception) {
+            isListening = false
+        }
+    }
+
+    private fun stopListeningSafe() {
+        mainHandler.removeCallbacksAndMessages(null)
+        isListening = false
+        try {
+            speechRecognizer?.stopListening()
+            speechRecognizer?.cancel()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun speak(text: String, resumeListeningAfter: Boolean = false) {
+        transcriptText.text = "ULTRON: $text"
+        if (!ttsReady || tts == null) {
+            if (resumeListeningAfter && isAwake) {
+                mainHandler.postDelayed({ startListeningSafe() }, 500)
+            }
+            return
+        }
+
+        try {
+            speechRecognizer?.stopListening()
+        } catch (_: Exception) {
+        }
+        isListening = false
+
+        val utteranceId = if (resumeListeningAfter) {
+            "ULTRON_UTT_${System.
+            
