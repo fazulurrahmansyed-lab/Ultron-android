@@ -500,3 +500,4 @@ class MainActivity : AppCompatActivity() {
             }
         } else {
             val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
+            
