@@ -27,6 +27,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import android.os.BatteryManager
+import java.text.SimpleDateFormat
+import java.util.Date
 
 class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
@@ -113,7 +116,7 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             tts?.setPitch(0.92f)
             tts?.setSpeechRate(0.98f)
 
-            statusText.text = "Ready — Bolein 'Hello Ultron' ya 'Shahzada is here'"
+            statusText.text = "Ready — Bolein 'Hello Ultron' ya 'Shehzada is here'"
             mainHandler.postDelayed({ startListeningSafe() }, 500)
         } else {
             statusText.text = "TTS engine error: $status"
@@ -324,6 +327,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
 
     private fun handleSpokenCommand(spoken: String) {
         val lower = spoken.lowercase(Locale.ROOT).trim()
+        val normalized = lower
+    .replace("all trance", "ultron")
+    .replace("ultran", "ultron")
+    .replace("shahzada", "shehzada")
+    .trim()
+    
 
         val hasWakeWord = lower.contains("hello ultron") ||
             lower.contains("shehzada is here") ||
@@ -393,8 +402,28 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                     openAppByPackage("com.facebook.katana", "Facebook")
                 }
             }
+                        normalized.contains("what are you doing") || normalized.contains("kya kar rahe") -> {
+                speak("Ji Shehzada, main aapki har command ke liye ready hoon. Bataiye kya kaam karna hai?")
+            }
+
+            normalized.contains("time") || normalized.contains("waqt") -> {
+                val currentTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+                speak("Abhi waqt $currentTime ho raha hai, Shehzada.")
+            }
+
+            normalized.contains("battery") || normalized.contains("charge") -> {
+                val bm = getSystemService(BATTERY_SERVICE) as BatteryManager
+                val level = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                speak("Phone ki battery $level percent hai, Shehzada.")
+            }
+
+            normalized.contains("stop listening") || normalized.contains("chup raho") -> {
+                stopListeningSafe()
+                speak("Theek hai Shehzada, main abhi silent ho raha hoon.", resumeListeningAfter = false)
+            }
+            
             else -> {
-                speak("Ji Shehzada, maine suna: $spoken. Kya aap is par koi action chahte hain?")
+                speak("Ji Shehzada, maine suna: $spoken. Bataiye is par kya karna hai?")
             }
         }
     }
