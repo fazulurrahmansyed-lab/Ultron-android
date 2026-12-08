@@ -210,5 +210,5 @@ class MainActivity : AppCompatActivity() {
         if (!isAwake || isListening || isSpeakingNow || isFinishing || isDestroyed) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
       
