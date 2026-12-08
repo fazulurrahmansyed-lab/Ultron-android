@@ -375,7 +375,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 normalized.contains("first") || normalized.contains("pehla") || normalized.contains("1") -> {
                     awaitingWhatsAppChoice = false
                     awaitingWhatsAppMessage = true
+                    UltronAccessibilityService.armWhatsAppInstanceSelection(false)
                     openAppByPackage("com.whatsapp", "WhatsApp")
+
                     mainHandler.postDelayed({
                         speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true)
                     }, 900)
@@ -384,7 +386,9 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
                 normalized.contains("second") || normalized.contains("dusra") || normalized.contains("doosra") || normalized.contains("2") -> {
                     awaitingWhatsAppChoice = false
                     awaitingWhatsAppMessage = true
-                    val launchedSecond = openDualWhatsApp()
+                    UltronAccessibilityService.armWhatsAppInstanceSelection(true)
+                val launchedSecond = openDualWhatsApp()
+
                     if (!launchedSecond) {
                         openAppByPackage("com.whatsapp", "WhatsApp")
                     }
