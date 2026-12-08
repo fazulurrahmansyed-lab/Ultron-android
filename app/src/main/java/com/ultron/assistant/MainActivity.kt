@@ -1,4 +1,4 @@
-qpackage com.ultron.assistant
+package com.ultron.assistant
 
 import android.Manifest
 import android.content.Intent
