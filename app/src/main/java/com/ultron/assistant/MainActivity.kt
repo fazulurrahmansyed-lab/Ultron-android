@@ -250,5 +250,253 @@ class MainActivity : AppCompatActivity() {
         isListening = false
 
         val utteranceId = if (resumeListeningAfter) {
-            "ULTRON_UTT_${System.
-            
+            "ULTRON_UTT_${System.currentTimeMillis()}_RESUME"
+        } else {
+            "ULTRON_UTT_${System.currentTimeMillis()}_STOP"
+        }
+
+        val params = Bundle().apply {
+            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+        }
+        isSpeakingNow = true
+        tts?.speak(text, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+    }
+
+    private fun handleSpokenCommand(spoken: String) {
+        val lower = spoken.lowercase(Locale.ROOT).trim()
+        val normalized = lower
+            .replace("all trance", "ultron")
+            .replace("ultran", "ultron")
+            .replace("wake up all trance", "wake up ultron")
+            .replace("shahzada", "shehzada")
+            .trim()
+
+        val isStopCommand = normalized.contains("stop listening") ||
+            normalized.contains("stop listen") ||
+            normalized == "stop" ||
+            normalized.contains("chup raho") ||
+            normalized.contains("mic band")
+
+        if (isStopCommand) {
+            isAwake = false
+            awaitingWhatsAppChoice = false
+            awaitingWhatsAppMessage = false
+            stopListeningSafe()
+            statusText.text = "Stopped - Mic off. 'Hello Ultron' bol kar jagayein"
+            speak(
+                "Theek hai Shehzada, main stop ho gaya hoon. Jab zaroorat ho wake word bol dena.",
+                resumeListeningAfter = false
+            )
+            return
+        }
+
+        val hasWakeWord = normalized.contains("hello ultron") ||
+            normalized.contains("wake up ultron") ||
+            normalized.contains("shehzada is here") ||
+            normalized.contains("ultron wake up")
+
+        if (!isAwake) {
+            if (hasWakeWord) {
+                isAwake = true
+                statusText.text = "ULTRON Awake - Command boliye"
+                speak(
+                    "Ji Shehzada, main wake up ho gaya hoon. Bataye kya kaam karna hai?",
+                    resumeListeningAfter = true
+                )
+            } else {
+                statusText.text = "Sleeping - Bolein: 'Hello Ultron' ya 'Shehzada is here'"
+                mainHandler.postDelayed({ startListeningSafe() }, 800)
+            }
+            return
+        }
+
+        if (awaitingWhatsAppChoice) {
+            when {
+                normalized.contains("first") || normalized.contains("pehla") || normalized.contains("1") -> {
+                    awaitingWhatsAppChoice = false
+                    awaitingWhatsAppMessage = true
+                    UltronAccessibilityService.armWhatsAppInstanceSelection(false)
+                    openAppByPackage("com.whatsapp", "WhatsApp")
+                    mainHandler.postDelayed({
+                        speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true)
+                    }, 900)
+                    return
+                }
+
+                normalized.contains("second") || normalized.contains("dusra") || normalized.contains("doosra") || normalized.contains("2") -> {
+                    awaitingWhatsAppChoice = false
+                    awaitingWhatsAppMessage = true
+                    UltronAccessibilityService.armWhatsAppInstanceSelection(true)
+                    val launchedSecond = openDualWhatsApp()
+                    if (!launchedSecond) {
+                        openAppByPackage("com.whatsapp", "WhatsApp")
+                    }
+                    mainHandler.postDelayed({
+                        speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true)
+                    }, 900)
+                    return
+                }
+
+                else -> {
+                    speak("Shehzada, first wala ya second wala boliye.", resumeListeningAfter = true)
+                    return
+                }
+            }
+        }
+
+        if (awaitingWhatsAppMessage) {
+            val parsed = extractWhatsAppContactAndMessage(spoken)
+            if (parsed != null) {
+                awaitingWhatsAppMessage = false
+                val (contact, msg) = parsed
+                speak("Ji Shehzada, $contact ko message daal raha hoon.", resumeListeningAfter = false)
+                UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
+                    speak(reply, resumeListeningAfter = false)
+                }
+            } else {
+                speak(
+                    "Shehzada, naam aur message saath boliye, jaise Rizwan ko message bhejo Assalamu Alaikum.",
+                    resumeListeningAfter = true
+                )
+            }
+            return
+        }
+
+        if (normalized.contains("whatsapp")) {
+            val parsed = extractWhatsAppContactAndMessage(spoken)
+            if (parsed != null) {
+                val (contact, msg) = parsed
+                speak("Ji Shehzada, WhatsApp open karke $contact ko '$msg' bhej raha hoon.", resumeListeningAfter = false)
+                openAppByPackage("com.whatsapp", "WhatsApp")
+                UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
+                    speak(reply, resumeListeningAfter = false)
+                }
+            } else {
+                awaitingWhatsAppChoice = true
+                speak("Kaunsa WhatsApp open karna hai, first wala ya second wala?", resumeListeningAfter = true)
+            }
+            return
+        }
+
+        if (normalized.contains("phonepe") || normalized.contains("phone pe") || normalized.contains("scanner") || normalized.contains("qr")) {
+            val amount = extractAmount(normalized)
+            if (amount != null) {
+                speak("Ji Shehzada, PhonePe scan open kar raha hoon aur $amount rupees ke liye taiyar hoon.", resumeListeningAfter = false)
+                openPhonePeAndScan(amount)
+            } else {
+                speak("Ji Shehzada, PhonePe scan open kar raha hoon.", resumeListeningAfter = false)
+                openPhonePeAndScan(null)
+            }
+            return
+        }
+
+        if (normalized.contains("who are you") || normalized.contains("tell me about yourself") || normalized.contains("tum kaun ho")) {
+            speak("Main ULTRON hoon Shehzada, aapka personal voice assistant. Har kaam ke liye hazir hoon.", resumeListeningAfter = false)
+            return
+        }
+
+        if (normalized.contains("open youtube")) {
+            openAppByPackage("com.google.android.youtube", "YouTube")
+            return
+        }
+
+        if (normalized.contains("open instagram")) {
+            openAppByPackage("com.instagram.android", "Instagram")
+            return
+        }
+
+        if (normalized.contains("open settings")) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+            speak("Ji Shehzada, Settings open kar raha hoon.", resumeListeningAfter = false)
+            return
+        }
+
+        speak("Ji Shehzada, maine sun liya: $spoken", resumeListeningAfter = false)
+    }
+
+    private fun extractWhatsAppContactAndMessage(rawSpoken: String): Pair<String, String>? {
+        val cleaned = rawSpoken.trim()
+        val lower = cleaned.lowercase(Locale.ROOT)
+
+        val koIndex = lower.indexOf(" ko ")
+        if (koIndex > 0) {
+            val contact = cleaned.substring(0, koIndex)
+                .replace(Regex("(?i)^(whatsapp\\s*(par|pe)?\\s*)"), "")
+                .replace(Regex("(?i)^(send\\s+message\\s+to\\s+)"), "")
+                .trim()
+
+            val afterKo = cleaned.substring(koIndex + 4).trim()
+            val message = afterKo
+                .replace(Regex("(?i)^(message\\s+(bhejo|likho|send|karo)\\s*)"), "")
+                .replace(Regex("(?i)^(bhejo\\s+|likho\\s+|bol do\\s+)"), "")
+                .trim()
+
+            if (contact.isNotEmpty() && message.isNotEmpty()) {
+                return contact to message
+            }
+        }
+
+        val toIndex = lower.indexOf(" to ")
+        if (toIndex > 0 && (lower.contains("send") || lower.contains("message") || lower.contains("whatsapp"))) {
+            val beforeTo = cleaned.substring(0, toIndex)
+            val contact = beforeTo.replace(Regex("(?i).*(send|message|whatsapp)\\s*"), "").trim()
+            val message = cleaned.substring(toIndex + 4).trim()
+            if (contact.isNotEmpty() && message.isNotEmpty()) {
+                return contact to message
+            }
+        }
+
+        return null
+    }
+
+    private fun extractAmount(normalized: String): String? {
+        val match = Regex("\\b(\\d+(?:\\.\\d+)?)\\b").find(normalized)
+        return match?.value
+    }
+
+    private fun openPhonePeAndScan(amount: String?) {
+        val launched = openAppByPackage("com.phonepe.app", "PhonePe")
+        if (launched && amount != null) {
+            UltronAccessibilityService.queuePhonePeAmount(amount) { reply ->
+                speak(reply, resumeListeningAfter = false)
+            }
+        }
+    }
+
+    private fun openDualWhatsApp(): Boolean {
+        val candidateIntents = listOf(
+            Intent("miui.intent.action.XSPACE_LAUNCH").apply {
+                putExtra("android.intent.extra.PACKAGE_NAME", "com.whatsapp")
+            },
+            packageManager.getLaunchIntentForPackage("com.whatsapp")?.apply {
+                putExtra("com.miui.xspace.isXSpaceApp", true)
+            }
+        )
+
+        for (intent in candidateIntents) {
+            if (intent != null) {
+                try {
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    startActivity(intent)
+                    return true
+                } catch (_: Exception) {
+                }
+            }
+        }
+        return false
+    }
+
+    private fun openAppByPackage(packageName: String, appLabel: String): Boolean {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+        return if (launchIntent != null) {
+            try {
+                launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(launchIntent)
+                speak("Ji Shehzada, $appLabel open kar raha hoon.", resumeListeningAfter = false)
+                true
+            } catch (_: ActivityNotFoundException) {
+                speak("Shehzada, $appLabel open nahi ho saka.", resumeListeningAfter = false)
+                false
+            }
+        } else {
+            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$packageName"))
