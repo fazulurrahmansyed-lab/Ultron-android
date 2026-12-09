@@ -21,6 +21,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.util.Locale
+import java.text.SimpleDateFormat
+import java.util.Date
+
 
 class MainActivity : AppCompatActivity() {
 
@@ -38,7 +41,8 @@ class MainActivity : AppCompatActivity() {
     private var isSpeakingNow = false
     private var awaitingWhatsAppChoice = false
     private var awaitingWhatsAppMessage = false
-
+    private var currentLangCode = "en"
+    
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private val permissionLauncher = registerForActivityResult(
@@ -78,24 +82,10 @@ class MainActivity : AppCompatActivity() {
     private fun initTextToSpeech() {
         tts = TextToSpeech(this) { status ->
             if (status == TextToSpeech.SUCCESS) {
-                val indianLocale = Locale("en", "IN")
-                val ukLocale = Locale.UK
-                val locResult = tts?.setLanguage(indianLocale)
-                if (locResult == TextToSpeech.LANG_MISSING_DATA || locResult == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts?.setLanguage(ukLocale)
-                }
+                ttsReady = true
+                applyVoiceForLanguage(currentLangCode)
 
-                val selectedVoice = tts?.voices?.firstOrNull { v ->
-                    val name = v.name.lowercase(Locale.ROOT)
-                    (v.locale.language == "en" && (name.contains("male") || name.contains("gbb") || name.contains("network")))
-                } ?: tts?.voices?.firstOrNull { it.locale.language == "en" }
-
-                if (selectedVoice != null) {
-                    tts?.voice = selectedVoice
-                    voiceInfoText.text = "Voice: ${selectedVoice.name} (${selectedVoice.locale})"
-                } else {
-                    voiceInfoText.text = "Voice: Default English"
-                }
+                
 
                 tts?.setPitch(0.95f)
                 tts?.setSpeechRate(1.0f)
@@ -123,7 +113,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 })
 
-                ttsReady = true
+            
             } else {
                 statusText.text = "TTS initialization failed"
             }
@@ -212,7 +202,7 @@ class MainActivity : AppCompatActivity() {
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+        
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
 
@@ -234,14 +224,18 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun speak(text: String, resumeListeningAfter: Boolean = false) {
+    private fun speak(text: String, resumeListeningAfter: Boolean = false, langCode: String? = null) {
         transcriptText.text = "ULTRON: $text"
+        val targetLang = langCode ?: currentLangCode
+         currentLangCode = targetLang
         if (!ttsReady || tts == null) {
             if (resumeListeningAfter && isAwake) {
                 mainHandler.postDelayed({ startListeningSafe() }, 500)
             }
             return
         }
+        applyVoiceForLanguage(targetLang)
+        
 
         try {
             speechRecognizer?.stopListening()
@@ -270,6 +264,25 @@ class MainActivity : AppCompatActivity() {
             .replace("wake up all trance", "wake up ultron")
             .replace("shahzada", "shehzada")
             .trim()
+         val detectedLang = detectLanguageCode(spoken)
+currentLangCode = detectedLang
+
+val isTimeQuery = normalized.contains("time") ||
+    normalized.contains("waqt") ||
+    normalized.contains("kitne baj") ||
+    spoken.contains("وقت") ||
+    spoken.contains("समय")
+
+if (isTimeQuery) {
+    val currentTime = SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date())
+    val timeReply = if (detectedLang == "en") {
+        "The current time is $currentTime."
+    } else {
+        "Abhi $currentTime baj rahe hain, Shehzada."
+    }
+    speak(timeReply, resumeListeningAfter = true, langCode = detectedLang)
+    return
+}
 
         val isStopCommand = normalized.contains("stop listening") ||
             normalized.contains("stop listen") ||
