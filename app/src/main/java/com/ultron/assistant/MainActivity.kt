@@ -398,69 +398,73 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        if (awaitingWhatsAppChoice) {
-            when {
-                normalized.contains("first") || normalized.contains("pehla") || normalized.contains("1") -> {
-                    awaitingWhatsAppChoice = false
-                    awaitingWhatsAppMessage = true
-                    UltronAccessibilityService.armWhatsAppInstanceSelection(false)
-                    openAppByPackage("com.whatsapp", "WhatsApp")
-                    mainHandler.postDelayed({
-                        speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true, langCode = detectedLang)
-                    }, 900)
-                }
-                normalized.contains("second") || normalized.contains("dusra") || normalized.contains("doosra") || normalized.contains("2") -> {
-                    awaitingWhatsAppChoice = false
-                    awaitingWhatsAppMessage = true
-                    UltronAccessibilityService.armWhatsAppInstanceSelection(true)
-                    val launchedSecond = openDualWhatsApp()
-                    if (!launchedSecond) {
-                        openAppByPackage("com.whatsapp", "WhatsApp")
-                    }
-                    mainHandler.postDelayed({
-                        speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true, langCode = detectedLang)
-                    }, 900)
-                }
-                else -> {
-                    speak("Shehzada, first wala ya second wala boliye.", resumeListeningAfter = true, langCode = detectedLang)
-                }
-            }
-            return
+if (awaitingWhatsAppChoice) {
+    when {
+        normalized.contains("first") || normalized.contains("pehla") || normalized.contains("1") -> {
+            awaitingWhatsAppChoice = false
+            awaitingWhatsAppMessage = true
+            UltronAccessibilityService.armWhatsAppInstanceSelection(false)
+            openAppByPackage("com.whatsapp", "WhatsApp")
+            mainHandler.postDelayed({
+                speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true, langCode = detectedLang)
+            }, 1200)
         }
-
-        if (awaitingWhatsAppMessage) {
-            val parsed = extractWhatsAppContactAndMessage(spoken)
-            if (parsed != null) {
-                awaitingWhatsAppMessage = false
-                val (contact, msg) = parsed
-                speak("Ji Shehzada, $contact ko message daal raha hoon.", resumeListeningAfter = false, langCode = detectedLang)
-                UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
-                    speak(reply, resumeListeningAfter = false, langCode = detectedLang)
-                }
-            } else {
-                speak(
-                    "Shehzada, naam aur message saath boliye, jaise Rizwan ko message bhejo Assalamu Alaikum.",
-                    resumeListeningAfter = true,
-                    langCode = detectedLang
-                )
-            }
-            return
-        }
-
-        if (normalized.contains("whatsapp")) {
-            val parsed = extractWhatsAppContactAndMessage(spoken)
-            if (parsed != null) {
-                val (contact, msg) = parsed
-                speak("Ji Shehzada, WhatsApp open karke $contact ko '$msg' bhej raha hoon.", resumeListeningAfter = false, langCode = detectedLang)
+        normalized.contains("second") || normalized.contains("dusra") || normalized.contains("doosra") || normalized.contains("2") -> {
+            awaitingWhatsAppChoice = false
+            awaitingWhatsAppMessage = true
+            UltronAccessibilityService.armWhatsAppInstanceSelection(true)
+            val launchedSecond = openDualWhatsApp()
+            if (!launchedSecond) {
                 openAppByPackage("com.whatsapp", "WhatsApp")
-                UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
-                    speak(reply, resumeListeningAfter = false, langCode = detectedLang)
-                }
-            } else {
-                awaitingWhatsAppChoice = true
-                speak("Kaunsa WhatsApp open karna hai, first wala ya second wala?", resumeListeningAfter = true, langCode = detectedLang)
             }
-            return
+            mainHandler.postDelayed({
+                speak("Kis ko kya message bhejna hai?", resumeListeningAfter = true, langCode = detectedLang)
+            }, 1200)
+        }
+        else -> {
+            speak("Shehzada, first wala ya second wala boliye.", resumeListeningAfter = true, langCode = detectedLang)
+        }
+    }
+    return
+}
+
+if (awaitingWhatsAppMessage) {
+    val parsed = extractWhatsAppContactAndMessage(spoken)
+    if (parsed != null) {
+        awaitingWhatsAppMessage = false
+        val (contact, msg) = parsed
+        speak("Ji Shehzada, $contact ko message bhej raha hoon.", resumeListeningAfter = false, langCode = detectedLang)
+        UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
+            speak(reply, resumeListeningAfter = false, langCode = detectedLang)
+        }
+    } else {
+        speak(
+            "Shehzada, naam aur message saath boliye, jaise Rizwan ko message bhejo Assalamu Alaikum.",
+            resumeListeningAfter = true,
+            langCode = detectedLang
+        )
+    }
+    return
+}
+
+if (normalized.contains("whatsapp")) {
+    val parsed = extractWhatsAppContactAndMessage(spoken)
+    if (parsed != null) {
+        val (contact, msg) = parsed
+        speak("Ji Shehzada, $contact ko '$msg' bhej raha hoon.", resumeListeningAfter = false, langCode = detectedLang)
+        openAppByPackage("com.whatsapp", "WhatsApp")
+        mainHandler.postDelayed({
+            UltronAccessibilityService.queueWhatsAppMessage(contact, msg) { reply ->
+                speak(reply, resumeListeningAfter = false, langCode = detectedLang)
+            }
+        }, 1200)
+    } else {
+        awaitingWhatsAppChoice = true
+        speak("Kaunsa WhatsApp open karna hai, first wala ya second wala?", resumeListeningAfter = true, langCode = detectedLang)
+    }
+    return
+}
+
         }
 
         if (normalized.contains("phonepe") || normalized.contains("phone pe") || normalized.contains("scanner")) {
