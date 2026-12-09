@@ -529,4 +529,61 @@ if (isTimeQuery) {
         speechRecognizer?.destroy()
         super.onDestroy()
     }
+    private fun detectLanguageCode(text: String): String {
+    if (text.any { it in '\u0600'..'\u06FF' }) return "ur"
+    if (text.any { it in '\u0900'..'\u097F' }) return "hi"
+    if (text.any { it in '\u0C00'..'\u0C7F' }) return "te"
+
+    val lower = text.lowercase(Locale.ROOT)
+    val teluguHints = listOf("samayam", "ippudu", "entha", "cheppandi", "naku", "unnara", "ledu")
+    if (teluguHints.any { lower.contains(it) }) return "te"
+
+    val urduHindiHints = listOf("waqt", "kitne", "baj", "kya", "hai", "hain", "karo", "batao", "chup", "rabo", "raho", "bhi")
+    if (urduHindiHints.any { lower.contains(it) }) return "hi"
+
+    return "en"
+}
+
+private fun applyVoiceForLanguage(langCode: String) {
+    val engine = tts ?: return
+    val availableVoices = engine.voices ?: return
+
+    val targetLocales = when (langCode) {
+        "ur" -> listOf(Locale("ur", "PK"), Locale("ur"), Locale("hi", "IN"), Locale("hi"))
+        "hi" -> listOf(Locale("hi", "IN"), Locale("hi"), Locale("en", "IN"))
+        "te" -> listOf(Locale("te", "IN"), Locale("te"), Locale("en", "IN"))
+        else -> listOf(Locale("en", "IN"), Locale("en", "GB"), Locale("en", "US"), Locale.ENGLISH)
+    }
+
+    val safeVoices = availableVoices.filter { voice ->
+        val voiceName = voice.name.lowercase(Locale.ROOT)
+        !voiceName.contains("gbb") && !voice.isNetworkConnectionRequired
+    }
+
+    val candidates = if (safeVoices.isNotEmpty()) safeVoices else availableVoices.toList()
+
+    for (loc in targetLocales) {
+        val exactMatch = candidates.firstOrNull { v ->
+            v.locale.language.equals(loc.language, ignoreCase = true) &&
+                (loc.country.isEmpty() || v.locale.country.equals(loc.country, ignoreCase = true))
+        }
+        if (exactMatch != null) {
+            engine.voice = exactMatch
+            engine.language = exactMatch.locale
+            return
+        }
+
+        val langMatch = candidates.firstOrNull { v ->
+            v.locale.language.equals(loc.language, ignoreCase = true)
+        }
+        if (langMatch != null) {
+            engine.voice = langMatch
+            engine.language = langMatch.locale
+            return
+        }
+    }
+
+    engine.language = Locale("en", "IN")
+}
+
 }
